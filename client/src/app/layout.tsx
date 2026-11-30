@@ -44,7 +44,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className="scroll-smooth">
+      {/* Browser extensions (e.g. ColorZilla) add attributes to <body> before React loads. This covers only this element's own attributes. */}
       <body
+        suppressHydrationWarning
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
       >
         <Providers>

@@ -9,6 +9,8 @@ import {
   ChartNoAxesCombined,
   FileCheck2,
   GraduationCap,
+  ListChecks,
+  MapPinned,
   Combine,
   Globe,
   MessagesSquare,
@@ -34,6 +36,8 @@ export const navData: NavItem[] = [
   { title: "Client Testimonials", icon: Quote, href: "/admin/testimonials" },
   { title: "Merge PDFs", icon: Combine, href: "/admin/orders" },
   { title: "University Finder", icon: GraduationCap, href: "/admin/universities" },
+  { title: "Countries", icon: MapPinned, href: "/admin/countries" },
+  { title: "Visa Categories", icon: ListChecks, href: "/admin/visa-categories" },
 
   // Dashboards Section
   { label: "", isSection: true }, // a divider, no heading

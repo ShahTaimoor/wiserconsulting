@@ -25,6 +25,8 @@ const approvedVisaRoutes = require("./routes/approvedVisaRoutes");
 const testimonialRoutes = require("./routes/testimonialRoutes");
 const universityRoutes = require("./routes/universityRoutes");
 const contactChatRoutes = require("./routes/contactChatRoutes");
+const countryRoutes = require("./routes/countryRoutes");
+const visaCategoryRoutes = require("./routes/visaCategoryRoutes");
 const touristVisaRoutes = require("./routes/touristVisaRoutes");
 const {
   apiLimiter,
@@ -148,6 +150,8 @@ app.use("/api/approved-visas", approvedVisaRoutes);
 app.use("/api/testimonials", testimonialRoutes);
 app.use("/api/universities", universityRoutes);
 app.use("/api/chat", contactChatRoutes);
+app.use("/api/countries", countryRoutes);
+app.use("/api/visa-categories", visaCategoryRoutes);
 
 app.get("/", (req, res) => {
   res.send("Welcome to the backend");
