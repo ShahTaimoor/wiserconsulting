@@ -21,6 +21,7 @@ import {
   postLoginDestination,
   touristVisaEntryHref,
   carriedNext,
+  navbarButtonText,
   shouldOfferFullApplication,
   ENTRY_TEXT,
   TOURIST_VISA_PATH,
@@ -606,3 +607,19 @@ test("no page puts anything personal in an address: the only value ever carried 
     assert.equal(/email|name=|password/i.test((source.match(/href=\{[^}]*\}/g) || []).join(" ")), false, `${file}: no personal field in a link`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// The Navbar button: "Apply for UK Tourist Visa" while the form is open, today's "Fill Form" otherwise
+// ---------------------------------------------------------------------------
+
+test("NAVBAR TEXT: the words, and the one rule that picks them (only a clear true gives the new words)", () => {
+  assert.equal(ENTRY_TEXT.navbar, "Apply for UK Tourist Visa");
+  assert.equal(ENTRY_TEXT.navbarClosed, "Fill Form");
+  assert.equal(navbarButtonText(true), "Apply for UK Tourist Visa");
+  assert.equal(navbarButtonText(false), "Fill Form");
+  for (const odd of [undefined, null, 0, 1, "true", "open", {}, []]) assert.equal(navbarButtonText(odd), "Fill Form", `not a clear true: ${JSON.stringify(odd)}`);
+  assert.equal(touristVisaEntryHref(true), "/tourist-visa", "the place it goes is the same as ever");
+  assert.equal(touristVisaEntryHref(false), "/register?next=/tourist-visa");
+});
+
+// The real Navbar (the bar, the avatar menu, the phone menu, where the button goes) is tested in navbar.test.mjs.
