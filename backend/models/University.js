@@ -24,6 +24,17 @@ const universitySchema = new mongoose.Schema(
     minDuolingo: score,
     minOxford: score,
 
+    // Study levels offered; empty = Bachelor only (the FSc requirements above)
+    levels: { type: [String], default: [] },
+    programs: { type: [String], default: [] }, // course names; empty = not added yet
+    minAlevelPercent: score,
+    minCgpaMaster: score,
+    minCgpaPhd: score,
+    foundationRequired: { type: Boolean, default: false },
+    intakes: { type: [String], default: [] }, // e.g. ["September", "January"]
+    maxStudyGap: score, // years
+    tuitionUsd: score, // yearly tuition in US dollars, used to compare with a student's budget
+
     // Money
     tuitionPerYear: text, // free text, e.g. "GBP 18,000"
 
@@ -33,6 +44,8 @@ const universitySchema = new mongoose.Schema(
     scholarshipPercent: score,
     scholarshipMinFscPercent: score,
     scholarshipMinIelts: score,
+    scholarshipMinToefl: score,
+    scholarshipMinPte: score,
     scholarshipDetails: text,
     scholarshipUrl: text,
 
@@ -47,6 +60,9 @@ const universitySchema = new mongoose.Schema(
 
     // true for the starter list until an admin has checked it on the official site
     needsVerification: { type: Boolean, default: false },
+    // set by the server when an admin marks the entry as checked
+    verifiedAt: { type: Date, default: null },
+    verifiedBy: text,
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true },

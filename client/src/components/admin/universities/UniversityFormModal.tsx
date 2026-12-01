@@ -5,11 +5,15 @@ import { toast } from "sonner";
 import { Loader2, X } from "lucide-react";
 import { University, universityService } from "@/services/universityService";
 import { sheetInput } from "@/components/admin/Sheet";
+import { Combobox } from "@/components/admin/Combobox";
+import { useScrollLock } from "@/hooks/useScrollLock";
 
 type Form = Record<string, string | boolean>;
 
-const NUMBERS = ["minFscPercent", "minIelts", "minToefl", "minPte", "minDuolingo", "minOxford", "scholarshipPercent", "scholarshipMinFscPercent", "scholarshipMinIelts"] as const;
-const LISTS = ["fields", "applyDocuments", "applySteps"] as const;
+const NUMBERS = ["minFscPercent", "minIelts", "minToefl", "minPte", "minDuolingo", "minOxford", "scholarshipPercent", "scholarshipMinFscPercent", "scholarshipMinIelts", "minAlevelPercent", "minCgpaMaster", "minCgpaPhd", "maxStudyGap", "tuitionUsd", "scholarshipMinToefl", "scholarshipMinPte"] as const;
+const REQUIREMENTS = ["minFscPercent", "minAlevelPercent", "minCgpaMaster", "minCgpaPhd", "minIelts", "minToefl", "minPte", "minDuolingo", "minOxford"] as const;
+const MAX: Record<string, number> = { minFscPercent: 100, minAlevelPercent: 100, scholarshipPercent: 100, scholarshipMinFscPercent: 100, minCgpaMaster: 4, minCgpaPhd: 4, minIelts: 9, scholarshipMinIelts: 9, minToefl: 120, scholarshipMinToefl: 120, minPte: 90, scholarshipMinPte: 90, minDuolingo: 160, minOxford: 170, maxStudyGap: 50 };
+const LISTS = ["fields", "applyDocuments", "applySteps", "levels", "programs", "intakes"] as const;
 
 function toForm(u: University | null): Form {
   const form: Form = {
@@ -28,6 +32,7 @@ function toForm(u: University | null): Form {
     needsVerification: u?.needsVerification ?? false,
     requirementsUnknown: u?.requirementsUnknown ?? false,
     isActive: u?.isActive ?? true,
+    foundationRequired: u?.foundationRequired ?? false,
   };
   NUMBERS.forEach((key) => (form[key] = u?.[key] != null ? String(u[key]) : ""));
   LISTS.forEach((key) => (form[key] = (u?.[key] ?? []).join("\n")));
@@ -44,7 +49,8 @@ function Field({ label, hint, children, wide = false }: { label: string; hint?: 
   );
 }
 
-export default function UniversityFormModal({ university, onClose, onSaved }: { university: University | null; onClose: () => void; onSaved: () => void }) {
+export default function UniversityFormModal({ university, countryNames, onClose, onSaved }: { university: University | null; countryNames: string[]; onClose: () => void; onSaved: () => void }) {
+  useScrollLock();
   const [form, setForm] = useState<Form>(() => toForm(university));
   const [saving, setSaving] = useState(false);
 
@@ -54,7 +60,7 @@ export default function UniversityFormModal({ university, onClose, onSaved }: { 
   const text = (key: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <input className={`${sheetInput} w-full`} value={String(form[key])} onChange={(e) => set(key, e.target.value)} {...props} />
   );
-  const num = (key: string) => text(key, { type: "number", min: 0, step: "any", inputMode: "decimal", placeholder: "-" });
+  const num = (key: string) => text(key, { type: "number", min: 0, max: MAX[key], step: "any", inputMode: "decimal", placeholder: "-" });
   const area = (key: string, rows = 3) => <textarea className={`${sheetInput} w-full`} rows={rows} value={String(form[key])} onChange={(e) => set(key, e.target.value)} />;
 
   const submit = async (event: React.FormEvent) => {
@@ -65,7 +71,7 @@ export default function UniversityFormModal({ university, onClose, onSaved }: { 
     NUMBERS.forEach((key) => (body[key] = String(form[key]).trim() === "" ? null : Number(form[key])));
     LISTS.forEach((key) => (body[key] = String(form[key]).split("\n").map((line) => line.trim()).filter(Boolean)));
     // Once a requirement is filled in, this is no longer a "links only" entry from the world list.
-    if (NUMBERS.slice(0, 6).some((key) => body[key] !== null)) body.requirementsUnknown = false;
+    if (REQUIREMENTS.some((key) => body[key] !== null)) body.requirementsUnknown = false;
     setSaving(true);
     try {
       if (university) await universityService.update(university._id, body, token);
@@ -83,7 +89,7 @@ export default function UniversityFormModal({ university, onClose, onSaved }: { 
   const section = "mb-2 mt-5 border-b border-slate-200 pb-1 text-xs font-bold uppercase tracking-wider text-emerald-700";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-3 sm:p-6" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-slate-900/50 p-3 sm:p-6" role="dialog" aria-modal="true">
       <form onSubmit={submit} className="my-4 w-full max-w-3xl rounded-xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
           <h2 className="text-lg font-bold text-slate-900">{university ? "Edit university" : "Add university"}</h2>
@@ -96,11 +102,18 @@ export default function UniversityFormModal({ university, onClose, onSaved }: { 
           <p className={section}>University</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Name *">{text("name", { required: true })}</Field>
-            <Field label="Country *">{text("country", { required: true })}</Field>
+            <Field label="Country *">
+              <Combobox label="Country" required maxLength={100} limit={20} value={String(form.country)} options={countryNames} onChange={(value) => set("country", value)} />
+            </Field>
             <Field label="City">{text("city")}</Field>
             <Field label="Website">{text("website", { placeholder: "https://" })}</Field>
             <Field label="Apply link">{text("applyUrl", { placeholder: "https://" })}</Field>
             <Field label="Tuition per year">{text("tuitionPerYear", { placeholder: "e.g. GBP 18,000" })}</Field>
+            <Field label="Tuition per year in USD" hint="Used to compare with a student's budget">{num("tuitionUsd")}</Field>
+            <Field label="Study levels" hint="One per line: Bachelor, Master, PhD. Empty = Bachelor only.">{area("levels", 3)}</Field>
+            <Field label="Programs / courses" hint="One per line">{area("programs", 3)}</Field>
+            <Field label="Intakes" hint="One per line, e.g. September">{area("intakes", 2)}</Field>
+            <Field label="Study gap accepted (years)">{num("maxStudyGap")}</Field>
             <Field label="Fields offered" hint="One per line. Leave empty if all fields." wide>
               {area("fields", 2)}
             </Field>
@@ -119,7 +132,14 @@ export default function UniversityFormModal({ university, onClose, onSaved }: { 
             <Field label="PTE">{num("minPte")}</Field>
             <Field label="Duolingo">{num("minDuolingo")}</Field>
             <Field label="Oxford test">{num("minOxford")}</Field>
+            <Field label="Minimum A-Level %">{num("minAlevelPercent")}</Field>
+            <Field label="CGPA for Master">{num("minCgpaMaster")}</Field>
+            <Field label="CGPA for PhD">{num("minCgpaPhd")}</Field>
           </div>
+          <label className="mt-3 flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input type="checkbox" checked={Boolean(form.foundationRequired)} onChange={(e) => set("foundationRequired", e.target.checked)} className="h-4 w-4 accent-emerald-600" />
+            FSc students need a foundation year first
+          </label>
 
           <p className={section}>Scholarship</p>
           <label className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-700">
@@ -132,6 +152,8 @@ export default function UniversityFormModal({ university, onClose, onSaved }: { 
               <Field label="Covers (% of tuition)">{num("scholarshipPercent")}</Field>
               <Field label="Minimum FSc % for it">{num("scholarshipMinFscPercent")}</Field>
               <Field label="Minimum IELTS for it">{num("scholarshipMinIelts")}</Field>
+              <Field label="Or minimum TOEFL">{num("scholarshipMinToefl")}</Field>
+              <Field label="Or minimum PTE">{num("scholarshipMinPte")}</Field>
               <Field label="Scholarship link">{text("scholarshipUrl", { placeholder: "https://" })}</Field>
               <Field label="Details" wide>
                 {area("scholarshipDetails", 2)}
@@ -154,6 +176,12 @@ export default function UniversityFormModal({ university, onClose, onSaved }: { 
             </Field>
           </div>
 
+          {university?.verifiedAt && (
+            <p className="mt-4 text-xs text-slate-500">
+              Last verified on {new Date(university.verifiedAt).toLocaleDateString("en-GB")}
+              {university.verifiedBy ? ` by ${university.verifiedBy}` : ""}.
+            </p>
+          )}
           <div className="mt-4 flex flex-wrap gap-5 text-sm font-medium text-slate-700">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => set("isActive", e.target.checked)} className="h-4 w-4 accent-emerald-600" />

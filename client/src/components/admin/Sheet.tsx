@@ -22,8 +22,8 @@ export function SheetPage({
 }) {
   return (
     <div className="w-full min-w-0 max-w-full">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-100 bg-gradient-to-r from-emerald-50 to-white px-4 py-4">
+        <div className="min-w-0 border-l-4 border-emerald-500 pl-3">
           <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">{title}</h1>
           {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
         </div>
@@ -135,7 +135,7 @@ export function EmptyRow({ colSpan, children }: { colSpan: number; children: Rea
 
 type ButtonTone = "primary" | "neutral" | "danger" | "success" | "dark";
 const tones: Record<ButtonTone, string> = {
-  primary: "bg-blue-600 text-white hover:bg-blue-700",
+  primary: "bg-emerald-600 text-white shadow-md shadow-emerald-600/25 hover:bg-emerald-700",
   neutral: "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100",
   danger: "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100",
   success: "bg-emerald-600 text-white hover:bg-emerald-700",
@@ -152,7 +152,7 @@ export function SheetButton({
     <button
       type="button"
       {...rest}
-      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${tones[tone]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${tones[tone]} ${className}`}
     >
       {children}
     </button>

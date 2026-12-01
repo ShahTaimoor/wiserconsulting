@@ -1,15 +1,36 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { Eye, Pencil, Trash2 } from "lucide-react";
 import { SheetButton } from "@/components/admin/Sheet";
 
-/** The Hide/Show, Edit and Delete buttons at the end of an admin table row. */
-export function RowActions({ isActive, disabled, onToggle, onEdit, onDelete }: { isActive: boolean; disabled: boolean; onToggle: () => void; onEdit: () => void; onDelete: () => void }) {
+/** The buttons at the end of an admin table row. View and Hide/Show appear only when their handler is given. */
+export function RowActions({
+  isActive,
+  disabled,
+  onToggle,
+  onView,
+  onEdit,
+  onDelete,
+}: {
+  isActive?: boolean;
+  disabled: boolean;
+  onToggle?: () => void;
+  onView?: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   return (
     <div className="flex items-center justify-center gap-1.5">
-      <SheetButton onClick={onToggle} disabled={disabled} tone={isActive ? "neutral" : "success"}>
-        {isActive ? "Hide" : "Show"}
-      </SheetButton>
+      {onToggle && (
+        <SheetButton onClick={onToggle} disabled={disabled} tone={isActive ? "neutral" : "success"}>
+          {isActive ? "Hide" : "Show"}
+        </SheetButton>
+      )}
+      {onView && (
+        <SheetButton onClick={onView} aria-label="View" title="View">
+          <Eye className="h-3.5 w-3.5" />
+        </SheetButton>
+      )}
       <SheetButton tone="dark" onClick={onEdit} aria-label="Edit" title="Edit">
         <Pencil className="h-3.5 w-3.5" />
       </SheetButton>

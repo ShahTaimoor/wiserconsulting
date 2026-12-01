@@ -35,9 +35,10 @@ test('English a little short with FSc a little short is close, far short is not'
   assert.equal(evaluate(uni({ minFscPercent: 70 }), { fscPercent: 66, tests: { ielts: 5.0 } }).status, 'not_eligible');
 });
 
-test('no requirement set means no requirement', () => {
+test('a university with no requirements at all is "incomplete", never eligible', () => {
   const r = evaluate({ name: 'Open Uni', country: 'X' }, { fscPercent: 40, tests: {} });
-  assert.equal(r.status, 'eligible');
+  assert.equal(r.status, 'incomplete');
+  assert.equal(r.options.withoutScholarship, false);
 });
 
 test('scholarship: qualifies, does not qualify, and needs IELTS', () => {
@@ -47,7 +48,7 @@ test('scholarship: qualifies, does not qualify, and needs IELTS', () => {
   assert.equal(evaluate(s, { fscPercent: 75, tests: { ielts: 7 } }).options.withoutScholarship, true);
   const noIelts = evaluate(s, { fscPercent: 90, tests: { toefl: 100 } });
   assert.equal(noIelts.scholarship.qualifies, false);
-  assert.equal(noIelts.scholarship.needsIelts, true);
+  assert.equal(noIelts.scholarship.needsTest, true);
 });
 
 test('country and field filters; inactive universities are skipped', () => {
@@ -143,4 +144,33 @@ test('links must be http(s): javascript: and data: links are refused', () => {
     assert.equal(createUniversitySchema.safeParse({ body: { ...base, [field]: 'https://ok.edu/x' } }).success, true, field);
     assert.equal(createUniversitySchema.safeParse({ body: { ...base, [field]: '' } }).success, true, field);
   }
+});
+
+test('foundation year, levels, A-Level, CGPA, budget, intake, gap and program', () => {
+  const student = { fscPercent: 90, tests: { ielts: 7 } };
+  assert.equal(evaluate(uni({ notes: 'Usually needs a foundation year after FSc.' }), student).status, 'foundation');
+  assert.equal(evaluate(uni(), { ...student, qualification: 'alevel' }).status, 'incomplete');
+  assert.equal(matchUniversities([uni()], { level: 'Master', cgpa: 3.5, tests: {} }).length, 0);
+  const master = uni({ levels: ['Master'], minCgpaMaster: 3 });
+  assert.equal(evaluate(master, { level: 'Master', cgpa: 3.2, tests: { ielts: 7 } }).status, 'eligible');
+  assert.equal(evaluate(master, { level: 'Master', cgpa: 2.8, tests: { ielts: 7 } }).status, 'close');
+  assert.equal(evaluate(uni({ tuitionUsd: 20000 }), { ...student, budgetUsd: 10000 }).status, 'not_eligible');
+  assert.equal(evaluate(uni(), { ...student, budgetUsd: 10000 }).status, 'eligible');
+  assert.equal(evaluate(uni({ intakes: ['September'] }), { ...student, intake: 'January' }).status, 'not_eligible');
+  assert.equal(evaluate(uni({ maxStudyGap: 2 }), { ...student, studyGap: 5 }).status, 'not_eligible');
+  assert.equal(matchUniversities([uni({ programs: ['Computer Science'] })], { ...student, program: 'law' }).length, 0);
+  assert.equal(matchUniversities([uni()], { ...student, program: 'law' }).length, 1);
+});
+
+test('impossible test scores are refused', () => {
+  assert.equal(matchSchema.safeParse({ body: { fscPercent: 70, tests: { ielts: 65 } } }).success, false);
+  assert.equal(createUniversitySchema.safeParse({ body: { name: 'X', country: 'UK', minIelts: 65 } }).success, false);
+  assert.equal(matchSchema.safeParse({ body: { level: 'Master', tests: {} } }).success, false);
+});
+
+test('import and update never add fields that were not given', () => {
+  const { updateUniversitySchema } = require('../validations/universityValidation');
+  const row = importUniversitiesSchema.parse({ body: { rows: [{ name: 'A', country: 'UK', minIelts: '6', city: '', isActive: '' }] } }).body.rows[0];
+  assert.deepEqual(Object.keys(row).sort(), ['country', 'minIelts', 'name']);
+  assert.deepEqual(updateUniversitySchema.parse({ body: { isActive: false } }).body, { isActive: false });
 });

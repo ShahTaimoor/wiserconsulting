@@ -9,6 +9,7 @@ import { useAppSelector } from "@/redux/hooks";
 import { isAdminRole } from "@/utils/authRole";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import dynamic from "next/dynamic";
+import { LogOut } from "lucide-react";
 import { useChatEnabled, useChatUnread } from "@/hooks/useChatAdmin";
 import { UnreadBadge } from "@/components/admin/chat/UnreadBadge";
 
@@ -70,27 +71,27 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <AppSidebar />
       <div className="flex flex-1 flex-col gap-4 min-w-0 overflow-hidden">
         {/* Modern Admin Header */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 rounded-xl bg-background px-4 shadow-sm w-full">
-          <div className="flex items-center gap-2">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-background px-4 shadow-sm w-full">
+          <div className="flex items-center gap-3">
             <span className="relative inline-flex">
-              <SidebarTrigger className="cursor-pointer" />
+              <SidebarTrigger className="h-9 w-9 cursor-pointer rounded-lg bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-600" />
               <span className="pointer-events-none absolute -top-2.5 left-[55%] md:hidden">
                 <UnreadBadge count={chatUnread} />
               </span>
             </span>
-            <div className="h-4 w-[1px] bg-slate-200 mx-2" />
-            <h1 className="text-sm font-semibold text-gray-900 truncate">Admin Panel</h1>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-bold leading-tight text-slate-900">Admin Panel</h1>
+              <p className="hidden truncate text-xs text-slate-500 sm:block">Welcome, {user.name}</p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-            <span className="text-xs font-medium text-gray-600 hidden sm:inline-block truncate max-w-[150px]">Welcome, {user.name}</span>
-            <button
-              onClick={handleLogout}
-              className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors border border-red-100 whitespace-nowrap shrink-0"
-            >
-              Logout
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+          >
+            <LogOut className="h-4 w-4" /> Logout
+          </button>
         </header>
 
         {/* Main Content Area */}

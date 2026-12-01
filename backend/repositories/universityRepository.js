@@ -1,4 +1,5 @@
 const University = require("../models/University");
+const UniversitySearch = require("../models/UniversitySearch");
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -58,6 +59,25 @@ class UniversityRepository {
   }
   remove(id) {
     return University.findByIdAndDelete(id);
+  }
+  removeMany(ids) {
+    return University.deleteMany({ _id: { $in: ids } });
+  }
+  /** Entries with no requirements cannot be marked as checked. */
+  verifyMany(ids, by) {
+    return University.updateMany(
+      { _id: { $in: ids }, needsVerification: true, requirementsUnknown: { $ne: true } },
+      { $set: { needsVerification: false, verifiedAt: new Date(), verifiedBy: by } },
+    );
+  }
+  searches() {
+    return UniversitySearch.find().sort({ createdAt: -1 }).limit(100);
+  }
+  createSearch(data) {
+    return UniversitySearch.create(data);
+  }
+  removeSearch(id) {
+    return UniversitySearch.findByIdAndDelete(id);
   }
 }
 

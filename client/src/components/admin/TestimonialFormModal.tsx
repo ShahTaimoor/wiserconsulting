@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { toast } from "sonner";
 import { Upload, X, Loader2, Star } from "lucide-react";
 import { testimonialService, Testimonial } from "@/services/testimonialService";
@@ -39,6 +40,8 @@ const TestimonialFormModal = ({ isOpen, onClose, onSaved, editingTestimonial }: 
 
   const [clientPhotoFile, setClientPhotoFile] = useState<File | null>(null);
   const [clientPhotoPreview, setClientPhotoPreview] = useState<string>("");
+
+  useScrollLock(isOpen);
 
   useEffect(() => {
     setMounted(true);
@@ -158,7 +161,7 @@ const TestimonialFormModal = ({ isOpen, onClose, onSaved, editingTestimonial }: 
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          <div className="flex-1 overflow-y-auto overscroll-contain p-6 space-y-5">
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
                 <label className="block text-sm font-medium mb-2">Client Name</label>

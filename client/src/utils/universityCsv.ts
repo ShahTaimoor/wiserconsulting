@@ -24,6 +24,17 @@ export const UNIVERSITY_COLUMNS = [
   "applyDocuments",
   "applySteps",
   "notes",
+  "levels",
+  "programs",
+  "minAlevelPercent",
+  "minCgpaMaster",
+  "minCgpaPhd",
+  "foundationRequired",
+  "intakes",
+  "maxStudyGap",
+  "tuitionUsd",
+  "scholarshipMinToefl",
+  "scholarshipMinPte",
 ] as const;
 
 /** Splits CSV text into rows of cells. Handles quotes, commas and new lines inside quotes, and a leading byte-order mark. */
@@ -90,8 +101,21 @@ function escapeCell(value: string) {
 /** A sheet to fill in: the header and two example rows. */
 export function universityTemplateCsv(): string {
   const examples = [
-    ["Example University", "Canada", "Toronto", "https://example.edu", "https://example.edu/apply", "Engineering; Business", "75", "6.5", "90", "58", "115", "", "CAD 30,000", "yes", "Merit Scholarship", "25", "85", "7", "Awarded on FSc marks", "https://example.edu/scholarships", "1 March", "Passport; FSc transcript; IELTS result", "Create account; Upload documents; Pay fee", "Delete these example rows"],
-    ["Second Example", "United Kingdom", "Leeds", "https://example.ac.uk", "", "", "70", "6.0", "", "", "", "", "", "no", "", "", "", "", "", "", "", "", "", ""],
+    ["Example University", "Canada", "Toronto", "https://example.edu", "https://example.edu/apply", "Engineering; Business", "75", "6.5", "90", "58", "115", "", "CAD 30,000", "yes", "Merit Scholarship", "25", "85", "7", "Awarded on FSc marks", "https://example.edu/scholarships", "1 March", "Passport; FSc transcript; IELTS result", "Create account; Upload documents; Pay fee", "Delete these example rows", "Bachelor; Master", "Computer Science; Business", "70", "3.0", "", "no", "September; January", "3", "22000", "100", ""],
+    ["Second Example", "United Kingdom", "Leeds", "https://example.ac.uk", "", "", "70", "6.0", "", "", "", "", "", "no", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""],
   ];
   return [UNIVERSITY_COLUMNS.join(","), ...examples.map((row) => row.map(escapeCell).join(","))].join("\r\n") + "\r\n";
+}
+
+/** The list as a sheet with the same columns as the template, so it can be edited and imported again. */
+export function universitiesToCsv(universities: object[]): string {
+  const cell = (value: unknown) => {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "boolean") return value ? "yes" : "no";
+    const text = Array.isArray(value) ? value.join("; ") : String(value);
+    // Spreadsheet programs run a cell that starts with these as a formula, so it is made plain text.
+    return escapeCell(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
+  };
+  const rows = universities.map((u) => UNIVERSITY_COLUMNS.map((column) => cell((u as Record<string, unknown>)[column])).join(","));
+  return [UNIVERSITY_COLUMNS.join(","), ...rows].join("\r\n") + "\r\n";
 }

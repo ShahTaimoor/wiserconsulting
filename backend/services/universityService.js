@@ -36,8 +36,16 @@ class UniversityService {
     return repository.create(data);
   }
 
-  async update(id, data) {
-    const updated = await repository.update(id, data);
+  async update(id, data, admin) {
+    const current = await repository.findById(id);
+    if (!current) throw new AppError("University not found", 404);
+    if (data.name || data.country) {
+      const same = await repository.findByNameCountry(data.name || current.name, data.country || current.country);
+      if (same && String(same._id) !== String(id)) throw new AppError("Another university with this name is already in this country", 409);
+    }
+    // Who checked it and when is recorded only when "to be verified" is switched off.
+    const checkedNow = current.needsVerification && data.needsVerification === false;
+    const updated = await repository.update(id, checkedNow ? { ...data, verifiedAt: new Date(), verifiedBy: admin?.name || "" } : data);
     if (!updated) throw new AppError("University not found", 404);
     return updated;
   }
@@ -48,13 +56,17 @@ class UniversityService {
   }
 
   /** Rows from a spreadsheet: a university already in the list (same name and country) is updated, the rest are added. */
-  async importRows(rows) {
+  async importRows(rows, { dryRun = false } = {}) {
+    // The rows have already passed validation, so a dry run has nothing left to do and writes nothing.
+    if (dryRun) return { added: 0, updated: 0 };
     let added = 0;
     let updated = 0;
     for (const row of rows) {
       const existing = await repository.findByNameCountry(row.name, row.country);
+      // A row that gives a requirement is no longer a "links only" entry.
+      const gives = ["minFscPercent", "minAlevelPercent", "minCgpaMaster", "minCgpaPhd", "minIelts", "minToefl", "minPte", "minDuolingo", "minOxford"].some((key) => row[key] != null);
       if (existing) {
-        await repository.update(existing._id, row);
+        await repository.update(existing._id, gives ? { ...row, requirementsUnknown: false } : row);
         updated += 1;
       } else {
         await repository.create(row);
@@ -90,6 +102,23 @@ class UniversityService {
     const fresh = part.filter((row) => !have.has(`${row.name}|${row.country}`.toLowerCase()));
     if (fresh.length > 0) await repository.insertMany(fresh);
     return { added: fresh.length, skipped: part.length - fresh.length, total, next: end, done: end >= total };
+  }
+
+  async bulk({ ids, action }, admin) {
+    if (action === "delete") return { changed: (await repository.removeMany(ids)).deletedCount };
+    return { changed: (await repository.verifyMany(ids, admin?.name || "")).modifiedCount };
+  }
+
+  searches() {
+    return repository.searches();
+  }
+
+  saveSearch(data, admin) {
+    return repository.createSearch({ ...data, createdBy: admin?.name || "" });
+  }
+
+  async removeSearch(id) {
+    if (!(await repository.removeSearch(id))) throw new AppError("Saved search not found", 404);
   }
 
   async match({ includeNotEligible, includeUnknown, ...student }) {

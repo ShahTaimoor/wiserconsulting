@@ -1,5 +1,6 @@
 const repository = require("../repositories/countryRepository");
 const visaCategories = require("../repositories/visaCategoryRepository");
+const documents = require("../repositories/documentRepository");
 const { AppError } = require("../middleware/errorHandler");
 
 const DUPLICATE = "This country is already in the list";
@@ -28,6 +29,9 @@ class CountryService {
   async remove(id) {
     if ((await visaCategories.countByCountry(id)) > 0) {
       throw new AppError("Delete this country's visa categories first", 409);
+    }
+    if ((await documents.countBy({ country: id })) > 0) {
+      throw new AppError("Delete or unlink this country's documents first", 409);
     }
     if (!(await repository.remove(id))) throw new AppError("Country not found", 404);
   }

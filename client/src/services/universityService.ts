@@ -12,6 +12,19 @@ export interface University {
   minPte: number | null;
   minDuolingo: number | null;
   minOxford: number | null;
+  levels: string[];
+  programs: string[];
+  minAlevelPercent: number | null;
+  minCgpaMaster: number | null;
+  minCgpaPhd: number | null;
+  foundationRequired: boolean;
+  intakes: string[];
+  maxStudyGap: number | null;
+  tuitionUsd: number | null;
+  scholarshipMinToefl: number | null;
+  scholarshipMinPte: number | null;
+  verifiedAt?: string | null;
+  verifiedBy?: string;
   tuitionPerYear: string;
   scholarshipAvailable: boolean;
   scholarshipName: string;
@@ -34,8 +47,26 @@ export type UniversityInput = Omit<University, "_id">;
 
 export type TestKey = "ielts" | "toefl" | "pte" | "duolingo" | "oxford";
 
+export type StudyLevel = "Bachelor" | "Master" | "PhD";
+
+export interface SavedSearch {
+  _id: string;
+  studentName: string;
+  criteria: MatchRequest;
+  eligibleCount: number;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface MatchRequest {
-  fscPercent: number;
+  level?: StudyLevel;
+  qualification?: "fsc" | "alevel";
+  fscPercent?: number | null;
+  cgpa?: number | null;
+  program?: string;
+  intake?: string;
+  budgetUsd?: number | null;
+  studyGap?: number | null;
   tests: Partial<Record<TestKey, number | null>>;
   country?: string;
   field?: string;
@@ -43,7 +74,7 @@ export interface MatchRequest {
   includeUnknown?: boolean;
 }
 
-export type MatchStatus = "eligible" | "needs_test" | "close" | "check_official" | "not_eligible";
+export type MatchStatus = "eligible" | "foundation" | "needs_test" | "close" | "incomplete" | "check_official" | "not_eligible";
 
 export interface CountryCount {
   country: string;
@@ -63,10 +94,13 @@ export interface MatchResult {
   university: University;
   status: MatchStatus;
   reasons: string[];
+  notes?: string[];
   scholarship: {
     available: boolean;
     qualifies: boolean;
-    needsIelts?: boolean;
+    needsTest?: boolean;
+    needsCheck?: boolean;
+    tests?: string[];
     name?: string;
     percent?: number | null;
     details?: string;
@@ -126,7 +160,12 @@ export const universityService = {
   update: (id: string, input: Partial<UniversityInput>, token: string) => call<University>(`/${id}`, token, "PUT", input),
   remove: (id: string, token: string) => call<null>(`/${id}`, token, "DELETE"),
   match: (request: MatchRequest, token: string) => call<MatchResult[]>("/match", token, "POST", request, true),
-  importRows: (rows: Record<string, string>[], token: string) => call<{ added: number; updated: number }>("/import", token, "POST", { rows }, true),
+  /** `dryRun` only checks the rows and saves nothing. */
+  importRows: (rows: Record<string, string>[], token: string, dryRun = false) => call<{ added: number; updated: number }>("/import", token, "POST", { rows, dryRun }, true),
+  bulk: (ids: string[], action: "verify" | "delete", token: string) => call<{ changed: number }>("/bulk", token, "POST", { ids, action }, true),
+  searches: (token: string) => call<SavedSearch[]>("/searches", token),
+  saveSearch: (input: { studentName: string; criteria: MatchRequest; eligibleCount: number }, token: string) => call<SavedSearch>("/searches", token, "POST", input),
+  removeSearch: (id: string, token: string) => call<null>(`/searches/${id}`, token, "DELETE"),
   /** Loads one part of the starter list. Call again with `next` until `done`. */
   loadStarter: (token: string, offset = 0, limit = 40) => call<LoadPart>("/starter", token, "POST", { offset, limit }, true),
   /** Loads one part of the world list (10,000+ universities: name and website only). */

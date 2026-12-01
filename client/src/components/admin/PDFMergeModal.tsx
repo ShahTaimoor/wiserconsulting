@@ -2,6 +2,7 @@
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
+import { useScrollLock } from '@/hooks/useScrollLock';
 import { useAppDispatch } from '@/redux/hooks';
 import { mergePDFDocuments } from '@/redux/slices/admin/adminSlice';
 import { downloadBlob } from '@/utils/fileDownload';
@@ -44,6 +45,8 @@ const PDFMergeModal: React.FC<PDFMergeModalProps> = ({ isOpen, onClose, submissi
       setSelectedDocuments(uploadedDocuments.map(doc => doc._id));
     }
   };
+
+  useScrollLock(isOpen && !!submission);
 
   const handleCloseModal = () => {
     setToastMessage(null);
@@ -120,7 +123,7 @@ const PDFMergeModal: React.FC<PDFMergeModalProps> = ({ isOpen, onClose, submissi
             </button>
           </div>
 
-          <div className="p-6 overflow-y-auto space-y-4 flex-1">
+          <div className="p-6 overflow-y-auto overscroll-contain space-y-4 flex-1">
             <div className="mb-2">
               <p className="text-sm text-slate-600">
                 Customer: <span className="font-bold text-slate-900">{submission.name}</span>

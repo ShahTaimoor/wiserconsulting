@@ -8,6 +8,7 @@ import { NavItem } from "@/components/shadcn-space/blocks/sidebar-06/nav-main";
 import {
   ChartNoAxesCombined,
   FileCheck2,
+  FileText,
   GraduationCap,
   ListChecks,
   MapPinned,
@@ -38,6 +39,7 @@ export const navData: NavItem[] = [
   { title: "University Finder", icon: GraduationCap, href: "/admin/universities" },
   { title: "Countries", icon: MapPinned, href: "/admin/countries" },
   { title: "Visa Categories", icon: ListChecks, href: "/admin/visa-categories" },
+  { title: "Documents", icon: FileText, href: "/admin/documents" },
 
   // Dashboards Section
   { label: "", isSection: true }, // a divider, no heading

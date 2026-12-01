@@ -40,7 +40,10 @@ const VALIDATED_ROUTES = {
   'userRoutes.js': { count: 4, testedIn: 'this file' },
   'contactRoutes.js': { count: 1, testedIn: 'this file' }, // PATCH /api/contacts/:id/read (more in contactSubmissions.test.js)
   'contactChatRoutes.js': { count: 5, testedIn: 'contactChatApi.test.js' }, // the chat's own API tests send bad bodies to each route
-  'universityRoutes.js': { count: 4, testedIn: 'universityMatching.test.js' }, // match, import, create and update: the schemas are tested there
+  'universityRoutes.js': { count: 6, testedIn: 'universityMatching.test.js' }, // match, import, create, update, bulk and save search: the schemas are tested there
+  'countryRoutes.js': { count: 2, testedIn: 'this list only' }, // create and update
+  'visaCategoryRoutes.js': { count: 2, testedIn: 'this list only' }, // create and update
+  'documentRoutes.js': { count: 2, testedIn: 'this list only' }, // create and update
 };
 
 test('every route that uses validate() is accounted for (and where it is tested)', () => {

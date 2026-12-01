@@ -19,6 +19,7 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
 export function adminCrud<Item, Input>(resource: string) {
   return {
     getAll: () => request<Item[]>(resource),
+    get: (id: string) => request<Item>(`${resource}/${id}`),
     create: (input: Input) => request<Item>(resource, "POST", input),
     update: (id: string, input: Partial<Input>) => request<Item>(`${resource}/${id}`, "PUT", input),
     remove: (id: string) => request<void>(`${resource}/${id}`, "DELETE"),

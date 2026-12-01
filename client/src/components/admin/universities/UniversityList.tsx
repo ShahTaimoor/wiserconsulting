@@ -4,12 +4,34 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, Download, Globe2, Pencil, Plus, Sparkles, Trash2, Upload } from "lucide-react";
 import { CountryCount, LoadPart, University, universityService } from "@/services/universityService";
-import { csvToUniversityRows, universityTemplateCsv } from "@/utils/universityCsv";
+import { csvToUniversityRows, universitiesToCsv, universityTemplateCsv } from "@/utils/universityCsv";
+import { ConfirmDialog } from "@/components/tourist-visa/ConfirmDialog";
+import { countryService } from "@/services/countryService";
 import { EmptyRow, Pill, SheetButton, SheetMessage, SheetTable, SheetToolbar, Td, Th, Thead, Tr, sheetInput } from "@/components/admin/Sheet";
 import UniversityFormModal from "./UniversityFormModal";
 
 const PAGE_SIZE = 50;
 const dash = (value: number | null) => (value ? String(value) : "-");
+
+type StatusFilter = "" | "verify" | "ready" | "hidden" | "unknown";
+const STATUS: Record<Exclude<StatusFilter, "">, (u: University) => boolean> = {
+  verify: (u) => !u.requirementsUnknown && u.needsVerification,
+  ready: (u) => u.isActive && !u.needsVerification && !u.requirementsUnknown,
+  hidden: (u) => !u.isActive,
+  unknown: (u) => u.requirementsUnknown,
+};
+
+type SortKey = "name" | "country" | "minFscPercent" | "minIelts" | "minToefl" | "minPte" | "minDuolingo";
+const COLUMNS: [SortKey, string][] = [["name", "University"], ["country", "Country"], ["minFscPercent", "FSc %"], ["minIelts", "IELTS"], ["minToefl", "TOEFL"], ["minPte", "PTE"], ["minDuolingo", "Duolingo"]];
+
+function saveFile(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + text], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function UniversityList({ universities, countries, onChanged }: { universities: University[]; countries: CountryCount[]; onChanged: () => void }) {
   const [mode, setMode] = useState<"mine" | "world">("mine");
@@ -28,9 +50,30 @@ export default function UniversityList({ universities, countries, onChanged }: {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const world = mode === "world";
+  const [status, setStatus] = useState<StatusFilter>("");
+  const [sort, setSort] = useState<{ key: SortKey; up: boolean } | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState<{ title: string; description: string; label: string; destructive?: boolean; run: () => void } | null>(null);
+  const [adminCountries, setAdminCountries] = useState<string[]>([]);
+  useEffect(() => {
+    countryService.getAll().then((rows) => setAdminCountries(rows.map((row) => row.name))).catch(() => setAdminCountries([]));
+  }, []);
+  // The countries from the Countries page come first, then any other country already used here.
+  const countryNames = [...new Set([...adminCountries, ...countries.map((c) => c.country)])];
+
   const mine = universities.filter(
-    (u) => (!country || u.country === country) && (!search.trim() || `${u.name} ${u.city} ${u.country}`.toLowerCase().includes(search.trim().toLowerCase())),
+    (u) => (!country || u.country === country) && (!status || STATUS[status](u)) && (!search.trim() || `${u.name} ${u.city} ${u.country}`.toLowerCase().includes(search.trim().toLowerCase())),
   );
+  if (sort) {
+    // Empty values stay at the end in both directions.
+    mine.sort((a, b) => {
+      const x = a[sort.key];
+      const y = b[sort.key];
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+      const order = typeof x === "number" ? x - (y as number) : String(x).localeCompare(String(y));
+      return sort.up ? order : -order;
+    });
+  }
   // My list is cut into pages here; the world list is too big, so the server sends one page at a time.
   const total = world ? worldFound : mine.length;
 
@@ -39,7 +82,9 @@ export default function UniversityList({ universities, countries, onChanged }: {
   const start = (current - 1) * PAGE_SIZE;
   const visible = world ? worldRows : mine.slice(start, start + PAGE_SIZE);
   // Back to the first page whenever the search, the country or the list changes.
-  useEffect(() => setPage(1), [search, country, mode]);
+  useEffect(() => setPage(1), [search, country, mode, status]);
+  // A selection never reaches rows that the filters now hide.
+  useEffect(() => setSelected(new Set()), [search, country, mode, status]);
 
   const token = () => {
     const value = localStorage.getItem("token");
@@ -47,18 +92,54 @@ export default function UniversityList({ universities, countries, onChanged }: {
     return value;
   };
 
-  const remove = async (u: University) => {
-    if (!window.confirm(`Delete ${u.name}?`)) return;
-    const t = token();
-    if (!t) return;
-    try {
-      await universityService.remove(u._id, t);
-      toast.success("University deleted");
-      onChanged();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not delete");
-    }
+  const remove = (u: University) =>
+    setConfirm({
+      title: "Delete university?",
+      description: `"${u.name}" will be permanently deleted.`,
+      label: "Delete",
+      destructive: true,
+      run: async () => {
+        const t = token();
+        if (!t) return;
+        try {
+          await universityService.remove(u._id, t);
+          toast.success("University deleted");
+          onChanged();
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "Could not delete");
+        }
+      },
+    });
+
+  const bulk = (action: "verify" | "delete") => {
+    const ids = [...selected];
+    setConfirm({
+      title: action === "delete" ? `Delete ${ids.length} universities?` : `Mark ${ids.length} universities as verified?`,
+      description: action === "delete" ? "They will be permanently deleted." : "Do this only after checking their requirements on the official websites. Entries without requirements are skipped.",
+      label: action === "delete" ? "Delete" : "Mark verified",
+      destructive: action === "delete",
+      run: async () => {
+        const t = token();
+        if (!t) return;
+        try {
+          let changed = 0;
+          for (let i = 0; i < ids.length; i += 1000) changed += (await universityService.bulk(ids.slice(i, i + 1000), action, t)).changed;
+          toast.success(`${changed} ${action === "delete" ? "deleted" : "marked as verified"}`);
+          setSelected(new Set());
+          onChanged();
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "Could not finish");
+        }
+      },
+    });
   };
+
+  const toggleSelected = (ids: string[], on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+      return next;
+    });
 
   /** Runs a loader one part at a time and shows how far it has got. */
   const loadInParts = async (kind: "starter" | "world", part: (t: string, offset: number) => Promise<LoadPart>, label: string) => {
@@ -131,6 +212,14 @@ export default function UniversityList({ universities, countries, onChanged }: {
       if (rows.length === 0) throw new Error("The file has no rows. Use the template: first row is the column names.");
       let added = 0;
       let updated = 0;
+      // Every part is checked before anything is saved, so one bad row stops the whole file.
+      for (let i = 0; i < rows.length; i += 100) {
+        try {
+          await universityService.importRows(rows.slice(i, i + 100), t, true);
+        } catch (error) {
+          throw new Error(`Nothing was imported. Rows ${i + 2}-${Math.min(i + 101, rows.length + 1)}: ${error instanceof Error ? error.message : "invalid"}`);
+        }
+      }
       for (let i = 0; i < rows.length; i += 100) {
         const result = await universityService.importRows(rows.slice(i, i + 100), t);
         added += result.added;
@@ -147,21 +236,13 @@ export default function UniversityList({ universities, countries, onChanged }: {
     }
   };
 
-  const downloadTemplate = () => {
-    const url = URL.createObjectURL(new Blob(["﻿" + universityTemplateCsv()], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "universities-template.csv";
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const downloadTemplate = () => saveFile("universities-template.csv", universityTemplateCsv());
 
   return (
     <>
       {universities.length === 0 && (
         <SheetMessage kind="info">
-          The list is empty, so the finder has nothing to match. Add universities one by one, import your own sheet, or load the starter list (about 30 universities in the UK, Canada, Europe and China,
-          marked &quot;to verify&quot;).
+          The list is empty, so the finder has nothing to match. Add universities one by one, import your own sheet, or load the starter list (estimates for many countries, all marked &quot;to verify&quot;).
         </SheetMessage>
       )}
       {report && <SheetMessage kind="info">{report}</SheetMessage>}
@@ -187,7 +268,21 @@ export default function UniversityList({ universities, countries, onChanged }: {
               </option>
             ))}
         </select>
+        {!world && (
+          <select className={sheetInput} value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label="Status">
+            <option value="">Any status</option>
+            <option value="verify">To verify</option>
+            <option value="ready">Ready</option>
+            <option value="hidden">Hidden</option>
+            <option value="unknown">No requirements</option>
+          </select>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {!world && (
+            <SheetButton onClick={() => saveFile("universities.csv", universitiesToCsv(mine))} disabled={mine.length === 0}>
+              <Download className="h-3.5 w-3.5" /> Export CSV
+            </SheetButton>
+          )}
           <SheetButton onClick={loadStarter} disabled={busy !== ""}>
             <Sparkles className="h-3.5 w-3.5" /> Load starter list
           </SheetButton>
@@ -212,6 +307,20 @@ export default function UniversityList({ universities, countries, onChanged }: {
           <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
         </div>
       </SheetToolbar>
+
+      {!world && mine.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-x border-slate-300 bg-white px-3 py-2 text-xs text-slate-600">
+          <SheetButton onClick={() => toggleSelected(mine.map((u) => u._id), true)}>Select all {mine.length}</SheetButton>
+          {selected.size > 0 && (
+            <>
+              <span className="font-semibold">{selected.size} selected</span>
+              <SheetButton tone="success" onClick={() => bulk("verify")}>Mark verified</SheetButton>
+              <SheetButton tone="danger" onClick={() => bulk("delete")}>Delete selected</SheetButton>
+              <SheetButton onClick={() => setSelected(new Set())}>Clear</SheetButton>
+            </>
+          )}
+        </div>
+      )}
 
       <SheetTable
         toolbar
@@ -240,21 +349,37 @@ export default function UniversityList({ universities, countries, onChanged }: {
         }
       >
         <Thead>
-          <Th>University</Th>
-          <Th>Country</Th>
-          <Th>FSc %</Th>
-          <Th>IELTS</Th>
-          <Th>TOEFL</Th>
+          {!world && (
+            <Th className="w-8">
+              <input type="checkbox" aria-label="Select this page" className="accent-emerald-600" checked={visible.length > 0 && visible.every((u) => selected.has(u._id))} onChange={(e) => toggleSelected(visible.map((u) => u._id), e.target.checked)} />
+            </Th>
+          )}
+          {COLUMNS.map(([key, label]) => (
+            <Th key={key}>
+              {world ? (
+                label
+              ) : (
+                <button type="button" className="uppercase hover:text-emerald-700" onClick={() => setSort((now) => ({ key, up: now?.key === key ? !now.up : true }))}>
+                  {label} {sort?.key === key ? (sort.up ? "▲" : "▼") : ""}
+                </button>
+              )}
+            </Th>
+          ))}
           <Th>Scholarship</Th>
           <Th>Status</Th>
           <Th>Actions</Th>
         </Thead>
         <tbody>
           {visible.length === 0 ? (
-            <EmptyRow colSpan={8}>{world ? (worldLoading ? "Loading..." : worldTotal === 0 ? "The world list is not loaded yet. Press “Load world list”." : "No universities match this search.") : "No universities to show."}</EmptyRow>
+            <EmptyRow colSpan={world ? 10 : 11}>{world ? (worldLoading ? "Loading..." : worldTotal === 0 ? "The world list is not loaded yet. Press “Load world list”." : "No universities match this search.") : "No universities to show."}</EmptyRow>
           ) : (
             visible.map((u, index) => (
               <Tr key={u._id} n={start + index + 1} muted={!u.isActive}>
+                {!world && (
+                  <Td>
+                    <input type="checkbox" aria-label={`Select ${u.name}`} className="accent-emerald-600" checked={selected.has(u._id)} onChange={(e) => toggleSelected([u._id], e.target.checked)} />
+                  </Td>
+                )}
                 <Td>
                   <div className="font-semibold">{u.name}</div>
                   {u.city && <div className="text-xs text-slate-500">{u.city}</div>}
@@ -263,6 +388,8 @@ export default function UniversityList({ universities, countries, onChanged }: {
                 <Td>{dash(u.minFscPercent)}</Td>
                 <Td>{dash(u.minIelts)}</Td>
                 <Td>{dash(u.minToefl)}</Td>
+                <Td>{dash(u.minPte)}</Td>
+                <Td>{dash(u.minDuolingo)}</Td>
                 <Td>{u.scholarshipAvailable ? <Pill tone="green">{u.scholarshipPercent ? `${u.scholarshipPercent}%` : "Yes"}</Pill> : <span className="text-slate-400">-</span>}</Td>
                 <Td>
                   <div className="flex flex-wrap gap-1">
@@ -306,7 +433,21 @@ export default function UniversityList({ universities, countries, onChanged }: {
         </div>
       )}
 
-      {formOpen && <UniversityFormModal university={editing} onClose={() => setFormOpen(false)} onSaved={onChanged} />}
+      {formOpen && <UniversityFormModal university={editing} countryNames={countryNames} onClose={() => setFormOpen(false)} onSaved={onChanged} />}
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm?.title ?? ""}
+        description={confirm?.description ?? ""}
+        cancelLabel="Cancel"
+        confirmLabel={confirm?.label ?? "OK"}
+        tone={confirm?.destructive ? "destructive" : "default"}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => {
+          confirm?.run();
+          setConfirm(null);
+        }}
+      />
     </>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useScrollLock } from "@/hooks/useScrollLock";
 
 export interface BannerTarget {
     title: string;
@@ -31,6 +32,8 @@ const BannerAdjustDialog = ({ file, target, onDone }: { file: File; target: Bann
     const [frameScale, setFrameScale] = useState(1);
     const imageRef = useRef<HTMLImageElement | null>(null);
     const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+
+    useScrollLock();
 
     // The frame has the shape of the banner and fits the window.
     const frameW = Math.round(target.width * frameScale);
@@ -121,7 +124,7 @@ const BannerAdjustDialog = ({ file, target, onDone }: { file: File; target: Bann
 
     return (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/70 p-4" role="dialog" aria-modal="true" aria-label={`Adjust ${target.title} banner`}>
-            <div className="max-h-[95vh] w-full max-w-[640px] overflow-y-auto rounded-xl bg-white p-4 shadow-2xl sm:p-5">
+            <div className="max-h-[95vh] w-full max-w-[640px] overflow-y-auto overscroll-contain rounded-xl bg-white p-4 shadow-2xl sm:p-5">
                 <div className="mb-3 flex items-start justify-between gap-3">
                     <div>
                         <h4 className="text-base font-semibold text-slate-900">Adjust {target.title} banner</h4>
