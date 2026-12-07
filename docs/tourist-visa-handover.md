@@ -2001,3 +2001,21 @@ The admin tool that made a zip of a customer's documents with a "compression lev
 **Checks.** Client type-check, client tests (672) and the production build pass. Backend: 1248 tests (1249 before: the compress case of the access test is gone); see the next paragraph for the one failing test.
 
 **A failure found on the way, not caused by this change.** `touristVisaDocuments.test.js` ("a missing file, a wrong slot, an extra field or a non-multipart body is refused with its own code") fails when `backend/node_modules` matches `package-lock.json`: with `multer` **2.5.0** (in the lockfile since commit `786794d`, 2026-11-22; it was 2.2.0 before) a form with two `slot` fields plus a file is no longer stopped by the `parts: 3` limit, so the request is refused later with `INVALID_SLOT` instead of `INVALID_UPLOAD`. It is still a 400 and nothing is accepted. The test passed before only because the installed packages were older than the lockfile. It also fails with the old `package.json` and lockfile (checked), so it is independent of this removal. It needs a decision (the test and the comment in `middleware/touristVisaUpload.js` for the new multer behaviour, or pinning multer 2.2.0); it was left alone.
+
+### 14.33 `npm run lint` works again in the client
+
+**What was wrong.** Two things, both in `client/eslint.config.mjs`:
+
+- It imported `FlatCompat` from `@eslint/eslintrc`. The installed version (0.1.0, the one `package.json` and the lockfile ask for) is older than `FlatCompat`, so lint stopped before reading any file.
+- Behind that, `eslint-plugin-react` 7.37.5 (it comes with `eslint-config-next` 16.2.12 and declares support only up to ESLint 9) crashes under ESLint 10 while detecting the React version.
+
+**The change** (`client/eslint.config.mjs` and one setting in `client/next.config.ts`; no package, rule or source file changed). The lint config now uses the two flat configs that `eslint-config-next` ships, with no compatibility layer, and gives the React version to the plugin (`settings.react.version`, read from the installed `react`) so that it does not detect it.
+
+**Current totals** (`npm run lint`): **73 errors and 60 warnings** in 60 files. Nothing was fixed. Most frequent: `react-hooks/set-state-in-effect` 51 (errors), `@typescript-eslint/no-unused-vars` 37 (warnings), `react-hooks/refs` 15 (errors), `@next/next/no-img-element` 12 (warnings).
+
+**The build skips lint on purpose** (`eslint: { ignoreDuringBuilds: true }` in `next.config.ts`). `next build` runs lint by default; it passed before only because lint could not load (it printed the `FlatCompat` message and went on). With lint working, the errors above would stop the build with "Failed to compile". Skipping it keeps builds and deploys behaving as before, while the errors are reduced gradually with `npm run lint`. Type checking during the build is not affected. Remove the setting once there are no errors left. The repo has no CI workflow, so nothing runs lint automatically.
+
+**Noted, not changed.**
+- `@eslint/eslintrc` is no longer used by anything but is still listed in `package.json`.
+- On the machine where this was done, the installed `next` (15.5.22) differs from the lockfile (15.5.29).
+- `next lint` is deprecated and is removed in Next.js 16.
