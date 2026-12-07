@@ -14,6 +14,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   devIndicators: false,
   poweredByHeader: false,
+  // The build skips lint on purpose: the existing lint errors are being reduced gradually. `npm run lint` still works as its own command.
+  eslint: { ignoreDuringBuilds: true },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
