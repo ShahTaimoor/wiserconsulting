@@ -337,6 +337,59 @@ test('a missing file, a wrong slot, an extra field or a non-multipart body is re
   assert.equal(fake.uploads.length, 0);
 });
 
+/** Sends the parts in exactly this order; a Buffer is sent as a file. */
+function uploadParts(token, parts) {
+  const form = new FormData();
+  for (const [name, value] of parts) {
+    if (Buffer.isBuffer(value)) form.append(name, new Blob([value], { type: 'application/pdf' }), 'made-up.pdf');
+    else form.append(name, value);
+  }
+  return api('POST', '/applications/me/documents', { token, body: form });
+}
+
+/** Each upload is refused as INVALID_UPLOAD, and nothing is stored or recorded. */
+async function assertRefusedAndNothingStored(cases) {
+  const fake = freshStorage();
+  const { token, appId } = await start();
+  for (const [label, parts] of cases) {
+    const res = await uploadParts(token, parts);
+    assert.deepEqual([res.status, res.json.code], [400, 'INVALID_UPLOAD'], label);
+  }
+  assert.equal(fake.uploads.length, 0, 'nothing reached the storage');
+  assert.equal(fake.live.size, 0);
+  assert.equal((await docsOf(appId)).length, 0, 'nothing was recorded');
+}
+
+// multer 2.5.0 lets a third part through (parts: 3), so these are refused by our own check of the fields.
+test('one unexpected field before the file is refused and nothing is stored', async () => {
+  await assertRefusedAndNothingStored([
+    ['after the slot', [['slot', 'passport'], ['note', 'made up'], ['file', PDF()]]],
+    ['before the slot', [['note', 'made up'], ['slot', 'passport'], ['file', PDF()]]],
+    ['an empty value', [['slot', 'passport'], ['note', ''], ['file', PDF()]]],
+    ['a name that objects treat specially', [['slot', 'passport'], ['__proto__', 'x'], ['file', PDF()]]],
+    ['a name that differs only in case', [['slot', 'passport'], ['SLOT', 'funds'], ['file', PDF()]]],
+    ['instead of the slot', [['note', 'passport'], ['file', PDF()]]],
+  ]);
+});
+
+test('one unexpected field after the file is refused and nothing is stored', async () => {
+  await assertRefusedAndNothingStored([
+    ['after the slot and the file', [['slot', 'passport'], ['file', PDF()], ['note', 'made up']]],
+    ['between the file and the slot', [['file', PDF()], ['note', 'made up'], ['slot', 'passport']]],
+    ['a name that objects treat specially', [['slot', 'passport'], ['file', PDF()], ['constructor', 'x']]],
+  ]);
+});
+
+test('a repeated slot, or a slot that is not one string, is refused and nothing is stored', async () => {
+  await assertRefusedAndNothingStored([
+    ['two different slots', [['slot', 'passport'], ['slot', 'funds'], ['file', PDF()]]],
+    ['the same slot twice', [['slot', 'passport'], ['slot', 'passport'], ['file', PDF()]]],
+    ['the second after the file', [['slot', 'passport'], ['file', PDF()], ['slot', 'funds']]],
+    ['sent as a list', [['slot[]', 'passport'], ['file', PDF()]]],
+    ['sent as an object', [['slot[a]', 'passport'], ['file', PDF()]]],
+  ]);
+});
+
 // ---------------------------------------------------------------------------
 // Caps
 // ---------------------------------------------------------------------------
