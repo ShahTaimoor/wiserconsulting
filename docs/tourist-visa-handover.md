@@ -2040,3 +2040,21 @@ The Tourist Visa documents are today a fixed list inside `questions.json`. To le
 - Note for the step that generates them: `engine.validateConfig` accepts only ids like `q10_38`, with the number matching the id (`10.38`). A generated id must therefore take that shape and must never collide with a question that `questions.json` has now or gains later (a reserved range, for example from `q10_500`, would do it).
 - **Decided, to be applied in PR 2:** generated question ids for new items use the form `q10_N`, and the range starting at `q10_500` is reserved for them.
 - Still open before a second config can be used: the submit-time `configSnapshot()` in `touristVisaApplicationService.js` is computed once and reused, so it must become per config.
+
+### 14.33 `npm run lint` works again in the client
+
+**What was wrong.** Two things, both in `client/eslint.config.mjs`:
+
+- It imported `FlatCompat` from `@eslint/eslintrc`. The installed version (0.1.0, the one `package.json` and the lockfile ask for) is older than `FlatCompat`, so lint stopped before reading any file.
+- Behind that, `eslint-plugin-react` 7.37.5 (it comes with `eslint-config-next` 16.2.12 and declares support only up to ESLint 9) crashes under ESLint 10 while detecting the React version.
+
+**The change** (`client/eslint.config.mjs` and one setting in `client/next.config.ts`; no package, rule or source file changed). The lint config now uses the two flat configs that `eslint-config-next` ships, with no compatibility layer, and gives the React version to the plugin (`settings.react.version`, read from the installed `react`) so that it does not detect it.
+
+**Current totals** (`npm run lint`): **73 errors and 60 warnings** in 60 files. Nothing was fixed. Most frequent: `react-hooks/set-state-in-effect` 51 (errors), `@typescript-eslint/no-unused-vars` 37 (warnings), `react-hooks/refs` 15 (errors), `@next/next/no-img-element` 12 (warnings).
+
+**The build skips lint on purpose** (`eslint: { ignoreDuringBuilds: true }` in `next.config.ts`). `next build` runs lint by default; it passed before only because lint could not load (it printed the `FlatCompat` message and went on). With lint working, the errors above would stop the build with "Failed to compile". Skipping it keeps builds and deploys behaving as before, while the errors are reduced gradually with `npm run lint`. Type checking during the build is not affected. Remove the setting once there are no errors left. The repo has no CI workflow, so nothing runs lint automatically.
+
+**Noted, not changed.**
+- `@eslint/eslintrc` is no longer used by anything but is still listed in `package.json`.
+- On the machine where this was done, the installed `next` (15.5.22) differs from the lockfile (15.5.29).
+- `next lint` is deprecated and is removed in Next.js 16.
