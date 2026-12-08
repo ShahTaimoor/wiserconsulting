@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ChevronRight, LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { Permission } from "@/utils/permissions";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -27,6 +28,8 @@ export type NavItem = {
   icon?: LucideIcon;
   href?: string;
   children?: NavItem[];
+  /** Only shown to someone who has this permission (utils/permissions.ts). */
+  permission?: Permission;
 };
 
 export function NavMain({ items }: { items: NavItem[] }) {

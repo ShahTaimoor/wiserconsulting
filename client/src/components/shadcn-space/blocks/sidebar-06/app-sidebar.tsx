@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Combine,
   Globe,
+  ListChecks,
   MessagesSquare,
   PlaneTakeoff,
   Quote,
@@ -25,6 +26,7 @@ import { useChatEnabled, useChatUnread } from "@/hooks/useChatAdmin";
 import { UnreadBadge } from "@/components/admin/chat/UnreadBadge";
 import { useSettings } from "@/context/SettingsContext";
 import { useAppSelector } from "@/redux/hooks";
+import { canAccess } from "@/utils/permissions";
 
 export const navData: NavItem[] = [
   // Admin Section
@@ -50,11 +52,13 @@ const accountMenu: NavItem[] = [
 // The Tourist Visa entry is only there while the Tourist Visa feature is open: the server says so (its TOURIST_VISA_ENABLED switch)
 // AND this build's own hold passes. While the answer is not known, and when it is closed, there is no entry.
 const touristVisaItem: NavItem = { title: "Tourist Visa", icon: PlaneTakeoff, href: "/admin/tourist-visa" };
+// Its document checklists, next to it. Shown only to someone with the permission (today: administrators).
+const documentRequirementsItem: NavItem = { title: "Document Requirements", icon: ListChecks, href: "/admin/document-requirements", permission: "documentRequirements" };
 
 function itemsForSidebar(touristVisaOpen: boolean): NavItem[] {
   if (!touristVisaOpen) return navData;
   const at = navData.findIndex((item) => item.href === "/admin/contacts");
-  return [...navData.slice(0, at + 1), touristVisaItem, ...navData.slice(at + 1)];
+  return [...navData.slice(0, at + 1), touristVisaItem, documentRequirementsItem, ...navData.slice(at + 1)];
 }
 
 /** The Contact item. While the chat is switched on it is called "Contact" and carries the yellow badge with the total of unread messages. */
@@ -76,12 +80,13 @@ function initialsOf(name?: string) {
 }
 
 export function AppSidebar() {
-  const items = itemsForSidebar(useTouristVisaAvailability() === "open");
+  const openItems = itemsForSidebar(useTouristVisaAvailability() === "open");
   const chatOn = useChatEnabled() === "open";
   const chatUnread = useChatUnread(chatOn).unread; // one poller for the whole tab, every 30 seconds while the tab is visible
   const pathname = usePathname();
   const { settings } = useSettings();
   const user = useAppSelector((state) => state.auth.user);
+  const items = openItems.filter((item) => !item.permission || canAccess(user, item.permission));
 
   return (
     <Sidebar variant="floating" className="p-2 h-full [&_[data-slot=sidebar-inner]]:h-full">
