@@ -19,10 +19,14 @@ const touristVisaFundsController = require('../controllers/touristVisaFundsContr
 const touristVisaPdfController = require('../controllers/touristVisaPdfController');
 const { pdfLimiter } = require('../middleware/touristVisaPdfLimit');
 const touristVisaNoStore = require('../middleware/touristVisaNoStore');
+const touristVisaChecklistRoutes = require('./touristVisaChecklistRoutes');
 const { editLimiter, notesLimiter, listLimiter } = require('../middleware/touristVisaLimits');
 
 // Every answer from here is marked not to be kept in a cache, whoever mounts this router (step 8j-3, B6).
 router.use(touristVisaNoStore);
+
+// Document checklists: /visa-types and /checklists (routes/touristVisaChecklistRoutes.js). Not about applications.
+router.use(touristVisaChecklistRoutes);
 
 // The list of submitted and later applications (never drafts)
 router.get('/applications', listLimiter, touristVisaAdminController.list);
