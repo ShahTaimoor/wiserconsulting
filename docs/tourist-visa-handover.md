@@ -2002,6 +2002,21 @@ The admin tool that made a zip of a customer's documents with a "compression lev
 
 **A failure found on the way, not caused by this change.** `touristVisaDocuments.test.js` ("a missing file, a wrong slot, an extra field or a non-multipart body is refused with its own code") fails when `backend/node_modules` matches `package-lock.json`: with `multer` **2.5.0** (in the lockfile since commit `786794d`, 2026-11-22; it was 2.2.0 before) a form with two `slot` fields plus a file is no longer stopped by the `parts: 3` limit, so the request is refused later with `INVALID_SLOT` instead of `INVALID_UPLOAD`. It is still a 400 and nothing is accepted. The test passed before only because the installed packages were older than the lockfile. It also fails with the old `package.json` and lockfile (checked), so it is independent of this removal. It needs a decision (the test and the comment in `middleware/touristVisaUpload.js` for the new multer behaviour, or pinning multer 2.2.0); it was left alone.
 
+### 14.31 multer 2.5.0: the Tourist Visa upload checks its own fields
+
+**What changed in multer.** 2.5.0 passes one more than the configured value to its parser for `fileSize`, `parts` and `fieldSize`, so each now means "the most that is allowed"; 2.2.0 refused a request on **reaching** them. For the limits of `middleware/touristVisaUpload.js`:
+
+- `parts: 3` now lets a third part through. **A request with the slot, the file and one unexpected text field was accepted and the file stored** (201), where 2.2.0 refused it. This corrects the note in 14.29 that nothing is accepted: that was true of the double `slot` it describes, not of a single extra field. Two or more extra fields make four parts and were still refused, which is why the existing test did not show it.
+- A second `slot` field was no longer stopped by multer; it was refused later as `INVALID_SLOT` instead of `INVALID_UPLOAD`.
+- A field value of exactly 64 bytes now gets past multer and is then refused as an unknown slot (`INVALID_SLOT`).
+- A file of exactly `MAX_FILE_BYTES + 1` now gets past multer and is refused by the document service, which checks the exact size (`FILE_TOO_LARGE`, nothing stored).
+
+**The fix.** The multer limits and `package.json` are unchanged. After multer has read the request, `receiveUpload` refuses it with `INVALID_UPLOAD` (400) unless every text field is `slot` and `slot` is one string: an unexpected field, a repeated `slot`, and a `slot` sent as a list or an object are all refused. This happens while the file is only in memory, before the service and the storage, so nothing is left behind. It does not depend on how a multer version counts. The web client sends only `slot` and `file`.
+
+**Tests.** Three new tests in `touristVisaDocuments.test.js` (one unexpected field before the file, one after it, a repeated or non-string slot), each checking that nothing is stored or recorded. The test that failed since the upgrade passes again with its original expectations.
+
+**Observation, no change made.** The other upload routes (`config/upload.js`) set a file size limit (the voice notes also `files: 1`) but no `parts` limit.
+
 ### 14.32 Shared document checklist module (first step of per-country checklists; nothing uses it yet)
 
 The Tourist Visa documents are today a fixed list inside `questions.json`. To let checklists be created per country and visa type later, there has to be one way to turn "a checklist" into the form config that the upload rules, the submit check and the review already read. This step adds only that.
