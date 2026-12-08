@@ -2016,3 +2016,27 @@ The admin tool that made a zip of a customer's documents with a "compression lev
 **Tests.** Three new tests in `touristVisaDocuments.test.js` (one unexpected field before the file, one after it, a repeated or non-string slot), each checking that nothing is stored or recorded. The test that failed since the upgrade passes again with its original expectations.
 
 **Observation, no change made.** The other upload routes (`config/upload.js`) set a file size limit (the voice notes also `files: 1`) but no `parts` limit.
+
+### 14.32 Shared document checklist module (first step of per-country checklists; nothing uses it yet)
+
+The Tourist Visa documents are today a fixed list inside `questions.json`. To let checklists be created per country and visa type later, there has to be one way to turn "a checklist" into the form config that the upload rules, the submit check and the review already read. This step adds only that.
+
+**Added.**
+- `shared/tourist-visa/checklist.js` and `checklist.d.ts` (pure functions, no I/O), copied to `client/src/shared/tourist-visa/` and `backend/shared/tourist-visa/` by the sync script; both names are in `FILES` of `scripts/sync-shared.js`.
+  - `checklistFromConfig(cfg)` reads the `FILE` questions of a config into `{ groups, items }`. An item is one slot: `key`, `questionId`, `number`, `label`, `help`, `fileLabel`, `required` (`required`, `optional` or `when`), `showWhen`, `requiredWhen`, `expiryNotice`, `fileTypes`, `maxFiles`, `group`, `order`, `archived`, `system` (`passport` and `funds`).
+  - `composeConfig(base, checklist)` returns a **new** config: `base` with its `FILE` questions replaced by the checklist's items, in their place (archived items left out, sorted by `order`). Document questions always belong to section `10D`. It refuses (throws) an item whose `fileTypes` is not a non-empty list made only of `pdf`, `jpg` and `png`.
+  - A condition is a list of preset names meaning "any of": `married`, `has_children`, `employed`, `self_employed`, `someone_pays`. These cover every document condition of today's form. A condition that is not made of presets makes `checklistFromConfig` throw, so nothing is dropped without notice.
+  - A composed question gets an extra property only when the item has something today's form has no word for: `docGroup` (the group's heading), `expiryNotice`, `fileTypes` (fewer than all three), `fileLabel` (different from the built-in one). For today's form none of these appears.
+- `shared/tourist-visa/checklist.test.js`: tests for archived items, ordering, group headings, expiry notices, file types, file labels, conditions and what is refused (ids are refused by `engine.validateConfig`, not by this module), and two proofs about today's form: (1) the checklist read from the form rebuilds the form exactly, the same text and not only equal values, for the config the app uses and for `questions.json` as written, also from a config with the documents taken out; (2) the 22 seeded keys are the 22 slot ids of today, written out in the test.
+
+**Behaviour is unchanged.** Nothing imports `checklist.js` outside its test. `questions.json`, the config version (1.7.0), the slot ids, the file name labels, the routes, the models and the screens are as before, so no stored application or file is affected.
+
+**What it does NOT do yet.**
+- No database models, no admin API, no "Document Requirements" page, no feature switch.
+- No application uses a checklist; every application uses the built-in form.
+- No country overlay: `composeConfig` refuses an `overlay` argument instead of ignoring it.
+- Nothing acts on `docGroup`, `expiryNotice`, `fileTypes` or `fileLabel`; `documentNames.js` still uses its own `SLOT_FILE_LABELS`.
+- It does not validate an item (lengths, limits, unique keys, system items) or generate ids and numbers for new items. `engine.validateConfig` is not called inside it; whoever publishes a checklist must call it.
+- Note for the step that generates them: `engine.validateConfig` accepts only ids like `q10_38`, with the number matching the id (`10.38`). A generated id must therefore take that shape and must never collide with a question that `questions.json` has now or gains later (a reserved range, for example from `q10_500`, would do it).
+- **Decided, to be applied in PR 2:** generated question ids for new items use the form `q10_N`, and the range starting at `q10_500` is reserved for them.
+- Still open before a second config can be used: the submit-time `configSnapshot()` in `touristVisaApplicationService.js` is computed once and reused, so it must become per config.
