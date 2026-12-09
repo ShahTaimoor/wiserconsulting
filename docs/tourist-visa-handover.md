@@ -2002,6 +2002,21 @@ The admin tool that made a zip of a customer's documents with a "compression lev
 
 **A failure found on the way, not caused by this change.** `touristVisaDocuments.test.js` ("a missing file, a wrong slot, an extra field or a non-multipart body is refused with its own code") fails when `backend/node_modules` matches `package-lock.json`: with `multer` **2.5.0** (in the lockfile since commit `786794d`, 2026-11-22; it was 2.2.0 before) a form with two `slot` fields plus a file is no longer stopped by the `parts: 3` limit, so the request is refused later with `INVALID_SLOT` instead of `INVALID_UPLOAD`. It is still a 400 and nothing is accepted. The test passed before only because the installed packages were older than the lockfile. It also fails with the old `package.json` and lockfile (checked), so it is independent of this removal. It needs a decision (the test and the comment in `middleware/touristVisaUpload.js` for the new multer behaviour, or pinning multer 2.2.0); it was left alone.
 
+### 14.31 multer 2.5.0: the Tourist Visa upload checks its own fields
+
+**What changed in multer.** 2.5.0 passes one more than the configured value to its parser for `fileSize`, `parts` and `fieldSize`, so each now means "the most that is allowed"; 2.2.0 refused a request on **reaching** them. For the limits of `middleware/touristVisaUpload.js`:
+
+- `parts: 3` now lets a third part through. **A request with the slot, the file and one unexpected text field was accepted and the file stored** (201), where 2.2.0 refused it. This corrects the note in 14.29 that nothing is accepted: that was true of the double `slot` it describes, not of a single extra field. Two or more extra fields make four parts and were still refused, which is why the existing test did not show it.
+- A second `slot` field was no longer stopped by multer; it was refused later as `INVALID_SLOT` instead of `INVALID_UPLOAD`.
+- A field value of exactly 64 bytes now gets past multer and is then refused as an unknown slot (`INVALID_SLOT`).
+- A file of exactly `MAX_FILE_BYTES + 1` now gets past multer and is refused by the document service, which checks the exact size (`FILE_TOO_LARGE`, nothing stored).
+
+**The fix.** The multer limits and `package.json` are unchanged. After multer has read the request, `receiveUpload` refuses it with `INVALID_UPLOAD` (400) unless every text field is `slot` and `slot` is one string: an unexpected field, a repeated `slot`, and a `slot` sent as a list or an object are all refused. This happens while the file is only in memory, before the service and the storage, so nothing is left behind. It does not depend on how a multer version counts. The web client sends only `slot` and `file`.
+
+**Tests.** Three new tests in `touristVisaDocuments.test.js` (one unexpected field before the file, one after it, a repeated or non-string slot), each checking that nothing is stored or recorded. The test that failed since the upgrade passes again with its original expectations.
+
+**Observation, no change made.** The other upload routes (`config/upload.js`) set a file size limit (the voice notes also `files: 1`) but no `parts` limit.
+
 ### 14.32 Shared document checklist module (first step of per-country checklists; nothing uses it yet)
 
 The Tourist Visa documents are today a fixed list inside `questions.json`. To let checklists be created per country and visa type later, there has to be one way to turn "a checklist" into the form config that the upload rules, the submit check and the review already read. This step adds only that.
@@ -2025,6 +2040,24 @@ The Tourist Visa documents are today a fixed list inside `questions.json`. To le
 - Note for the step that generates them: `engine.validateConfig` accepts only ids like `q10_38`, with the number matching the id (`10.38`). A generated id must therefore take that shape and must never collide with a question that `questions.json` has now or gains later (a reserved range, for example from `q10_500`, would do it).
 - **Decided, to be applied in PR 2:** generated question ids for new items use the form `q10_N`, and the range starting at `q10_500` is reserved for them.
 - Still open before a second config can be used: the submit-time `configSnapshot()` in `touristVisaApplicationService.js` is computed once and reused, so it must become per config.
+
+### 14.33 `npm run lint` works again in the client
+
+**What was wrong.** Two things, both in `client/eslint.config.mjs`:
+
+- It imported `FlatCompat` from `@eslint/eslintrc`. The installed version (0.1.0, the one `package.json` and the lockfile ask for) is older than `FlatCompat`, so lint stopped before reading any file.
+- Behind that, `eslint-plugin-react` 7.37.5 (it comes with `eslint-config-next` 16.2.12 and declares support only up to ESLint 9) crashes under ESLint 10 while detecting the React version.
+
+**The change** (`client/eslint.config.mjs` and one setting in `client/next.config.ts`; no package, rule or source file changed). The lint config now uses the two flat configs that `eslint-config-next` ships, with no compatibility layer, and gives the React version to the plugin (`settings.react.version`, read from the installed `react`) so that it does not detect it.
+
+**Current totals** (`npm run lint`): **73 errors and 60 warnings** in 60 files. Nothing was fixed. Most frequent: `react-hooks/set-state-in-effect` 51 (errors), `@typescript-eslint/no-unused-vars` 37 (warnings), `react-hooks/refs` 15 (errors), `@next/next/no-img-element` 12 (warnings).
+
+**The build skips lint on purpose** (`eslint: { ignoreDuringBuilds: true }` in `next.config.ts`). `next build` runs lint by default; it passed before only because lint could not load (it printed the `FlatCompat` message and went on). With lint working, the errors above would stop the build with "Failed to compile". Skipping it keeps builds and deploys behaving as before, while the errors are reduced gradually with `npm run lint`. Type checking during the build is not affected. Remove the setting once there are no errors left. The repo has no CI workflow, so nothing runs lint automatically.
+
+**Noted, not changed.**
+- `@eslint/eslintrc` is no longer used by anything but is still listed in `package.json`.
+- On the machine where this was done, the installed `next` (15.5.22) differs from the lockfile (15.5.29).
+- `next lint` is deprecated and is removed in Next.js 16.
 
 ### 14.34 Document checklists on the server: models, admin API, change log and the UK seed (nothing client-facing reads them yet)
 
