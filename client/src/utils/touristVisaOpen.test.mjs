@@ -214,6 +214,10 @@ test("the admin pages ask nothing of the Tourist Visa API until the feature is o
 test("the admin menu has the Tourist Visa entry only when the feature is open: not while loading, not when closed", () => {
   const sidebar = source("../components/shadcn-space/blocks/sidebar-06/app-sidebar.tsx");
   assert.match(sidebar, /itemsForSidebar\(useTouristVisaAvailability\(\) === "open"\)/);
+  // Document Requirements sits beside it (only while open), and is filtered by its permission.
+  assert.match(sidebar, /touristVisaItem, documentRequirementsItem, \.\.\.navData/);
+  assert.match(sidebar, /href: "\/admin\/document-requirements", permission: "documentRequirements"/);
+  assert.match(sidebar, /filter\(\(item\) => !item\.permission \|\| canAccess\(user, item\.permission\)\)/);
   assert.match(sidebar, /function itemsForSidebar\(touristVisaOpen: boolean\)[\s\S]*if \(!touristVisaOpen\) return navData;/);
 });
 

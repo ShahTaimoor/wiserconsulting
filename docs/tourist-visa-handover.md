@@ -2131,3 +2131,34 @@ There is no `DELETE`. The country settings routes of the plan belong to a later 
 - Visa type changes are logged, but no route shows them.
 - PR 3 must show labels and help as plain text.
 - PR 4 must renumber the items for display: the generated numbers (10.500 upwards) must not be shown to applicants.
+
+### 14.35 Document Requirements: the admin page for the checklists (client only)
+
+The screen for the admin API of 14.34. The backend is not changed, and applicants see nothing new.
+
+**Where.** `/admin/document-requirements` is the list; `/admin/document-requirements/[id]` is one checklist. The sidebar item "Document Requirements" sits after "Tourist Visa" and is shown to whoever `canAccess(user, "documentRequirements")` allows (`utils/permissions.ts`: administrators, as `requirePermission.js` does on the server). Like the Tourist Visa item, it is there only while Tourist Visa is open. With the switch off, someone who types the address gets a "This feature is switched off" notice.
+
+**Code.** The rules are pure functions in `utils/documentRequirements.ts` (locks, order, save payload, bands, messages) and `utils/documentRequirementsEditor.ts` (editor state). Requests are in `services/documentRequirementsService.ts`, loading and actions in `hooks/useDocumentRequirements.ts`, the parts of the screen in `components/admin/document-requirements/`.
+
+**List.** Country, visa type, status, current version and last change; Open, Duplicate, Archive or Restore. A table from 1280px wide, cards below that. "Create checklist" takes a country from a searchable list (the form's own country data, by ISO code) and a visa type from the list or added on the spot (a name; the page makes the key). "Create the UK checklist" calls the seed and is shown only while there is no GB tourist checklist.
+
+**Editor.** Groups with their headings, then the documents in no group; they are saved in that order. A document has a name, one line of help, Required or Optional, an optional expiry notice, allowed file types, a number of files and a group. It moves up and down within its group. It can be archived and brought back; only a document not yet saved can be removed. The History tab shows who changed what and when.
+
+**Locks.** The page disables what the server would refuse; the server still decides.
+- Passport and bank statement: always required, cannot be archived or removed, PDF stays allowed.
+- The other 20 documents of today's UK form: banded Locked, cannot be removed, can be archived.
+- Documents required only in some cases (`required: "when"`): Required and Optional are disabled. Their conditions are shown but cannot be edited, and are sent back as they came.
+
+**Bands.** Small rounded rectangles (6px), always with words, never colour alone. Status: Draft, Published, Archived. Documents: Required, Optional, Required in some cases, Expiry check, Locked (with a lock icon), Archived.
+
+**Revisions and unsaved work.**
+- Each change to a checklist sends the revision the page holds. The checklist in the answer replaces it, so the next action sends the new one.
+- `CHECKLIST_REVISION_CONFLICT` (and `CHECKLIST_ARCHIVED`, `CHECKLIST_NOT_ARCHIVED`, `CHECKLIST_NOT_PUBLISHED`) say "someone else changed this" with a Reload button. What was typed stays on the page, actions are blocked until the reload, and a reload that would discard edits asks first.
+- Any other failure also keeps the draft. A session that ends during an action does not sign the admin out, so the edits can still be saved after signing in again in another tab.
+- While there are unsaved changes, publish, unpublish, archive, restore and duplicate are disabled, and leaving by a link or closing the tab asks first. The browser's Back button and the header's Logout do not ask (a limit of `useUnsavedChangesGuard`).
+
+**Text and messages.** Names and help are rendered as text only. A refusal shows the server's reason in plain words. Publishing a country other than the UK is refused by the server for now, and the editor says so beforehand.
+
+**Not in this PR.** The applicant's form (it still uses the fixed UK list, and the "I confirm this is not expired" tick does not exist yet), the country and visa type chooser, and the funds settings. Also not on the page: a preview as the client, the contents of published versions, and renaming or archiving visa types.
+
+**Tests.** `client/src/utils/documentRequirements.test.mjs` (revisions, order, locks, payload, bands, messages, requests, plain text) and the admin menu test in `touristVisaOpen.test.mjs`. `LIMITS` in `utils/documentRequirements.ts` repeats the server's limits: change both together.
