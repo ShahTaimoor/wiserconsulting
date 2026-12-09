@@ -2058,3 +2058,76 @@ The Tourist Visa documents are today a fixed list inside `questions.json`. To le
 - `@eslint/eslintrc` is no longer used by anything but is still listed in `package.json`.
 - On the machine where this was done, the installed `next` (15.5.22) differs from the lockfile (15.5.29).
 - `next lint` is deprecated and is removed in Next.js 16.
+
+### 14.34 Document checklists on the server: models, admin API, change log and the UK seed (nothing client-facing reads them yet)
+
+Second step of per-country checklists (14.32 was the shared module). An administrator can now keep checklists in the database through an API. **There is no screen for it yet, and nothing an applicant sees or uploads reads these collections**: the form, the upload rules, the submit check, the review, the PDFs and `questions.json` are unchanged.
+
+**New collections** (created with their indexes by Mongoose when the server starts, like the other Tourist Visa models):
+
+| Model | Holds | Notes |
+|---|---|---|
+| `TouristVisaVisaType` | `key` (a-z, fixed), `label`, `order`, `archived` | our own list, unrelated to any other visa list |
+| `TouristVisaChecklist` | `countryCode` (ISO, from `countries.json`), `visaTypeKey`, `state` (`draft`, `published`, `archived`), `stateBeforeArchive`, `draft {groups, items}`, `revision`, `publishedVersion`, `nextQuestionNumber` | one per country and visa type, archived ones included |
+| `TouristVisaChecklistVersion` | `checklistId`, `version`, `groups`, `items`, `publishedBy`, `publishedAt`, `sha256` | append only: the model refuses every update and delete |
+| `TouristVisaChecklistChange` | `checklistId` (empty for a visa type), `countryCode`, `visaTypeKey`, `adminId`, `action`, `at`, `summary` | the change log, append only |
+
+Items have the fields of `shared/tourist-visa/checklist.js`. Every change is written with its log row in one transaction, so the database must be a replica set (as for corrections, 8f); otherwise the answer is 503 `TRANSACTIONS_UNAVAILABLE`.
+
+**Routes**, all under `/api/tourist-visa/admin`. Guards, in order: feature switch `TOURIST_VISA_ENABLED` (404 when off), no-store, origin guard, sign-in (401), administrator (403), permission `documentRequirements` (403), strict Zod schema (400).
+
+| Route | What it does |
+|---|---|
+| `GET /visa-types`, `POST /visa-types`, `PATCH /visa-types/:key` | list, create, change label, order or archived |
+| `GET /checklists`, `GET /checklists/:id` | list; one with its draft and the list of its versions |
+| `GET /checklists/:id/versions/:version` | one published version |
+| `GET /checklists/:id/history` | the change log of one checklist, newest first (at most 200 rows) |
+| `POST /checklists` `{countryCode, visaTypeKey}` | new draft with the passport and bank statement items |
+| `POST /checklists/seed-uk` | checklist number one (GB, `tourist`) from today's form, with the same 22 keys, ids and numbers. Safe to repeat: an existing one is returned unchanged |
+| `PUT /checklists/:id/draft` `{revision, groups, items}` | replaces the whole draft; an old `revision` is 409 |
+| `POST /checklists/:id/publish` `{revision}` | copies the draft into a new version |
+| `POST /checklists/:id/unpublish` `{revision}` | a published checklist goes back to draft |
+| `POST /checklists/:id/archive` `{revision}` | archives the checklist and remembers the state it had |
+| `POST /checklists/:id/restore` `{revision}` | an archived checklist goes back to the state it had before (draft or published; no new version) |
+| `POST /checklists/:id/duplicate` `{countryCode, visaTypeKey}` | the draft copied as a new draft, keeping keys, ids and the id counter |
+
+There is no `DELETE`. The country settings routes of the plan belong to a later step.
+
+**Revision checks.** Saving the draft, publishing, unpublishing, archiving and restoring all take the `revision` the caller is looking at, and each of them moves it on by one. A change asked for with an old number is refused with 409, so one administrator cannot act on a checklist that another has changed since: the code is `CHECKLIST_REVISION_CONFLICT` with the current number, or the code of the state when that no longer allows the action at all (`CHECKLIST_ARCHIVED`, `CHECKLIST_NOT_ARCHIVED`). Publishing a published checklist with nothing changed is still `CHECKLIST_NO_CHANGES`. Visa type changes have no revision.
+
+**Restore.** An archived checklist cannot be edited, published or unpublished until it is restored. Restoring is written to the change log (`restore`). Restoring a checklist that is not archived is 409 `CHECKLIST_NOT_ARCHIVED`.
+
+**Rules the server enforces.**
+- Publishing runs `engine.validateConfig` on the composed form first (`CHECKLIST_NOT_VALID`).
+- **Only GB can be published**: `PUBLISHABLE_COUNTRY_CODES` in `backend/config/touristVisaChecklists.js` (`CHECKLIST_COUNTRY_NOT_PUBLISHABLE`). Lift it only when the country wording and the country settings exist (PR 7 and 8 of the plan). Other countries can be prepared as drafts.
+- A caller never chooses `key`, `questionId`, `number`, `fileLabel`, `order` or `system`: sending one refuses the request. A new item gets a random lower-case key, the next id `q10_N` from `q10_500` (a number is never used twice in a checklist) and a file label made from its first label, which does not change when the label does. Order is the position in the list.
+- `passport` and `funds` are always present, required, with no condition and not archived. Label, help, number of files, expiry notice and group may change. **PDF always stays among their allowed file types**: `jpg` and `png` may be added or removed, `pdf` may not (`CHECKLIST_SYSTEM_ITEM`).
+- An item that was ever published, and every item of today's form, can be archived (and brought back) but not removed (`CHECKLIST_ITEM_PUBLISHED`). An item never published can be removed.
+- Limits: label 150, help 600, expiry text 300, group label 80, visa type label 60, 1 to 10 files per item, file types only from `pdf`, `jpg`, `png` (at least one), 40 active items, 100 items with the archived ones, 10 groups, 20 visa types.
+- Texts are plain, on one line: `<`, `>`, line breaks, control and direction-override characters are refused. These routes skip the `<>` sanitiser, so a screen must still show them as text only.
+- Two active items may not have the same label (case and spacing ignored); nor two groups.
+- The GB tourist checklist can only be made by the seed (`CHECKLIST_USE_SEED`), so that it always carries today's keys.
+- Publishing a published checklist with nothing changed is 409 `CHECKLIST_NO_CHANGES`.
+
+**Permission.** `backend/middleware/requirePermission.js`: one name, `documentRequirements`, held by administrators only. A staff-permission system replaces `hasPermission`; it must also change the `isAdmin` that the Tourist Visa router puts in front of everything under `/admin`.
+
+**Rate limit.** The two path prefixes `/admin/checklists` and `/admin/visa-types` are left out of the general 100 requests in 15 minutes and have their own of 600 in 15 minutes per address (`checklistAdminLimiter`, wired in `index.js`).
+
+**Decisions already taken, for the later steps** (nothing in this step contradicts them):
+1. One unfinished application per account at a time.
+2. A client may change country only before any file is uploaded, by discarding the draft.
+3. When the funds check is off for a country, the bank activity questions are hidden too. The plan (its data model and question Q5) proposes two separate settings instead; this difference will be settled in PR 8.
+
+**Tests.** `backend/tests/touristVisaChecklists.test.js` (access for every route, validation, seed, versions, revisions, items, create, duplicate, archive, change log) and `touristVisaChecklistsWiring.test.js` (the real `index.js`: it works end to end, the rate limit, closed while the switch is off). `validateRoutes.test.js` lists the 13 validated routes.
+
+**Known limit.** Visa type labels are checked for repeats before writing, not by a database index.
+
+**Follow-ups.**
+- The rate limit's 429 answer is not tested (only the limit header is).
+- The 503 for a database without transactions is not tested.
+- The fallbacks for simultaneous writes when creating, publishing and changing visa types are not tested (the seed and the draft save are).
+- A very large draft in a non-Latin script could exceed the 256 KB request body limit.
+- The history returns at most 200 rows, with no paging.
+- Visa type changes are logged, but no route shows them.
+- PR 3 must show labels and help as plain text.
+- PR 4 must renumber the items for display: the generated numbers (10.500 upwards) must not be shown to applicants.

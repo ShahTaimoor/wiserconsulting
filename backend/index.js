@@ -29,6 +29,8 @@ const touristVisaRoutes = require("./routes/touristVisaRoutes");
 const {
   apiLimiter,
   uploadLimiter,
+  checklistAdminLimiter,
+  CHECKLIST_ADMIN_PATHS,
 } = require("./middleware/rateLimiter");
 const sanitize = require("./middleware/sanitize");
 const skipPaths = require("./middleware/skipPaths");
@@ -111,7 +113,9 @@ app.use(skipPaths(["/api/tourist-visa", "/api/chat"], sanitize));
 // Rate limiting
 // The University Finder has its own, larger limit (middleware/rateLimiter.js: universityLimiter) set in its router.
 // The chat is exempt too: a tab polling every 15 to 30 seconds would use up the 100 requests in 15 minutes. It has its own limits (middleware/chatLimits.js).
-app.use("/api", skipPaths(["/universities", "/chat"], apiLimiter));
+// The admin checklist paths are left out as well and given their own limit on the next line.
+app.use("/api", skipPaths(["/universities", "/chat", ...CHECKLIST_ADMIN_PATHS], apiLimiter));
+app.use(CHECKLIST_ADMIN_PATHS.map((prefix) => `/api${prefix}`), checklistAdminLimiter);
 
 // The one Tourist Visa URL that answers while the feature is closed (GET /api/tourist-visa/status, { open }). It sits right after
 // the general rate limiter and before the router: no sign-in and no database.
