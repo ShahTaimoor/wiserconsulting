@@ -782,11 +782,12 @@ Important: **a draft keeps this build's own hold closed, exactly like a `tbc` it
 | `FIELD_ENCRYPTION_KEY` | Yes, once `TOURIST_VISA_ENABLED=true` | 32 random bytes, as base64 (44 characters) or hex (64 characters). **Since 8j-3 the server refuses to start without a valid one while the switch is on** (section 14.6). Not needed, and not checked, while the switch is off. |
 | `JWT_SECRET` | Yes, once `TOURIST_VISA_ENABLED=true` | The sign-in token is signed and read with it. It was always needed by the site; since 8j-3 the server refuses to start without it while the switch is on. |
 | `NODE_ENV` | Set it | `development` on a developer machine, `production` on the live server. **Only exactly `development` or `test` count as "not production"** for the AI data-terms guard (8j-3): unset, empty, `prod` and `Production` all count as production. |
-| `CLOUDINARY_CLOUD_NAME` | Yes, once `TOURIST_VISA_ENABLED=true` | Already used by the existing assessment uploads, so a deployment that has those has this. The document uploads (section 2.1) need it. |
-| `CLOUDINARY_API_KEY` | Yes, once `TOURIST_VISA_ENABLED=true` | As above. |
-| `CLOUDINARY_API_SECRET` | Yes, once `TOURIST_VISA_ENABLED=true` | As above. Never logged or put in a link (the signed link carries the key and a signature, not the secret). |
+| `R2_ACCOUNT_ID` | Yes, once `TOURIST_VISA_ENABLED=true` | File storage is Cloudflare R2 (it replaced Cloudinary; see `docs/r2-storage-setup.md`). Already used by the existing assessment uploads, so a deployment that has those has this. The document uploads (section 2.1) need it. |
+| `R2_ACCESS_KEY_ID` | Yes, once `TOURIST_VISA_ENABLED=true` | As above. |
+| `R2_SECRET_ACCESS_KEY` | Yes, once `TOURIST_VISA_ENABLED=true` | As above. Never logged or put in a link (the signed link carries the access key id and a signature, not the secret). |
+| `R2_PRIVATE_BUCKET` | Yes, once `TOURIST_VISA_ENABLED=true` | The private bucket (no public access, no custom domain) that holds the Tourist Visa documents and the older customer documents. |
 
-The three Cloudinary names are the **same ones the rest of the backend already reads** (`backend/config/cloudinary.js`), so nothing new has to be invented. If any is missing while the switch is on, the server logs the **names** of the missing ones at startup (never a value) and every upload answers `STORAGE_UNAVAILABLE` (503); a closed deployment does not complain. Use the same account for test and production only if you are sure the `tourist-visa/` folder is private there; a separate test account is safer.
+**The `CLOUDINARY_*` names are not read by the code any more** (older versions of this section listed them; a deployment that follows that old list would have working settings the server ignores). The rest of the backend also needs `R2_PUBLIC_BUCKET` and `R2_PUBLIC_BASE_URL` (logo and photos); all six `R2_*` names are in `backend/.env.example`. If one of the four above is missing while the switch is on, the server logs the **names** of the missing ones at startup (never a value) and every upload answers `STORAGE_UNAVAILABLE` (503); a closed deployment does not complain. Use the same account for test and production only if you are sure the private bucket has no public access there; a separate test account is safer.
 
 Generate one with:
 
@@ -1377,6 +1378,8 @@ A cover letter is generated from the applicant's answers when the application is
 Admins will be able to read every applicant's decrypted answers, including passport numbers and the security-history answers, and to change them. Admin sign-in today is email and password only, with a token kept in the browser. It is recommended to add **multi-factor authentication for admin accounts** before the admin Overview (built in step 8e, section 2.3) is used with real applicants. It is a change to the existing login, outside the Tourist Visa code, so it is recorded here rather than planned as a step; the view log and the audit trail (steps 8e and 8f) show who looked at or changed what, but do not stop a stolen password.
 
 ### 14.4 Step 8c-2: the upload page (built) and the check against real Cloudinary (to do)
+
+*Historical: file storage moved from Cloudinary to Cloudflare R2 after this step (section 5 and `docs/r2-storage-setup.md` have the current settings, and section 14.36 says what is still true). The steps below describe the check as it was planned for Cloudinary; the same idea applies to the private R2 bucket.*
 
 **Built:** the 10D section and its two draft file questions, the file question type and the document status rules in the engine, the derived 10D status on the server and the dashboard, the documents page, the developer tool for opening a file, and the tests and browser check described in sections 2.1 and 8.
 
@@ -2162,3 +2165,38 @@ The screen for the admin API of 14.34. The backend is not changed, and applicant
 **Not in this PR.** The applicant's form (it still uses the fixed UK list, and the "I confirm this is not expired" tick does not exist yet), the country and visa type chooser, and the funds settings. Also not on the page: a preview as the client, the contents of published versions, and renaming or archiving visa types.
 
 **Tests.** `client/src/utils/documentRequirements.test.mjs` (revisions, order, locks, payload, bands, messages, requests, plain text) and the admin menu test in `touristVisaOpen.test.mjs`. `LIMITS` in `utils/documentRequirements.ts` repeats the server's limits: change both together.
+
+### 14.36 Security hygiene: ignore rules, `.env.example` and the storage wording (PR 1 and PR 2 of the security check), and what the owner must still do
+
+A read-only security check of `main` (2026-12-09) produced a prioritised list of small changes. This section records the first two (files only, no code and no behaviour change), the decision about the old database password, and the actions that only the server owner or the senior can take. The full report is kept outside the repository (the Desktop folder `security-check`); no secret, and no masked copy of one, is written here.
+
+**What changed.**
+- **Ignore rules (PR 1).** A new root `.gitignore`, and extra lines in `backend/.gitignore` and `client/.gitignore`. Every `.env` file is now ignored, **including `.env.production`, `.env.staging` and any other `.env.<name>`**; only `.env.example` is tracked (before, only `.env`, `.env.local` and the `.*.local` names were ignored). Also ignored: private keys and credential files (`*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `credentials.json`, `service-account*.json`, `serviceAccount*.json`, and in the root file `*.pem`, `id_rsa`, `id_ed25519`), database dumps and backups (`*.dump`, `*.bak`), the `uploads/` folder (customers' files), and, in the root file, build output and logs (`node_modules/`, `.next/`, `coverage/`, `.vercel/`, `*.tsbuildinfo`, `*.log`, `.DS_Store`). Nothing that is tracked became ignored (checked with `git ls-files -ci --exclude-standard`, which lists nothing), so no `git rm --cached` was needed.
+- **`backend/.env.example` (PR 2).** It now lists the core settings the site always needed but the file never named: `MONGODB_URI`, `PORT`, `JWT_SECRET` and `JWT_EXP`, each with a one-line comment and an empty value (`PORT` has the local port 5000). Every other setting the code reads was already in the file (the Tourist Visa switch and key, the six `R2_*` names, the AI settings, the administrator account, the mail settings and `CHAT_ENABLED`; the document checklists need no setting of their own). `client/.env.example` got a one-line comment for `NEXT_PUBLIC_API_URL`. Neither file holds a real value, and copying the first to `.env` still leaves the database address and the token secret empty on purpose. The Tourist Visa preview flag in `client/.env.example` (`NEXT_PUBLIC_TOURIST_VISA_PREVIEW`) used to be `true`, so copying the file as it was would have opened the preview form in a production build; it is now empty, and only a developer's own local `.env` should ever set it to `true`.
+- **Storage wording (PR 2).** Section 5 listed `CLOUDINARY_*` as the settings to deploy, but the code has read only the `R2_*` names since file storage moved to Cloudflare R2 (`docs/r2-storage-setup.md`). The table now names the four `R2_*` settings the Tourist Visa uploads need and says the old names are not read. Section 14.4 got a note that it is history. **Left as they are:** the other mentions of Cloudinary elsewhere in this document (the step descriptions, the test notes, the review notes and the roadmap) describe what was built at the time; read them as history.
+
+**Where 14.7 is out of date** (what the security check found on `main`; 14.7 itself is not rewritten):
+
+| 14.7 item | Today |
+| --- | --- |
+| A1, A2, A4, A6 | Fixed on `main` (no route creates an administrator; the profile update is strict; the old assessment routes need sign-in; the Google and GitHub sign-in is gone). |
+| A3 | Still true: the old database connection string is in the git history (below). |
+| A5 | Partly: submit goes to private R2 from memory; the `/uploads` folder is still served, and the re-upload and merge routes still write into it. |
+| A7 | Tokens last 7 days by default (not a year); they still cannot be revoked and logout is local only. |
+| A8 | Still open (no second factor for administrators). |
+| A9 | Login has a limit of 10 failed tries per 15 minutes per address; sign-up has none of its own. |
+| A10 | The audit no longer names Next.js itself; it names the database driver (critical, fix needs a major upgrade) and a build-time CSS tool (high, fix needs a major upgrade). |
+| B4 | The site now sends security headers; the content policy has no script rule yet. |
+| B1, B2, B5, B10 | Still open. |
+
+**Decision: rotate the old database password, do not rewrite the history.** An old commit (`6e1ad3a`, in `backend/config/db.js`, December 2025) holds a MongoDB Atlas connection string with a password. It is in the history of `main` and of every branch, though not in any branch's latest version. The password must be treated as exposed. We decided to **change the Atlas database password** and **not to rewrite the history now**, because: only changing the password makes the old text useless, while a rewrite does not (every clone, fork and backup made so far keeps the old commits); a rewrite changes every commit id, breaks every open branch and pull request, and makes everybody clone again; and it can be done later, with the senior's agreement, once the password is changed, as a clean-up and not as the fix. The same goes for the other old commits that should never have been committed (the dependencies folder, the Next.js build folder, an old `client/.env` with only a local address and a public identifier): nothing in them needs rotating, they only make the repository heavy.
+
+**Owner-only actions (not code; the senior or whoever holds the accounts must do them):**
+1. **Atlas database password.** Change it, put the new connection string in the server's environment only, restart, and check the Atlas access list and access logs for anything unexpected. Make sure the database user the server uses has only the rights it needs. Do this first; the rest can wait for it.
+2. **The old administrator password.** An old script, `create-admin.js` (commit `ef62ccf`, April 2026), had an administrator's name, e-mail and password written in the file. It is not on `main` any more, but it is in the history. Find out whether that account exists on the real database; if it does, change its password (or remove the account) and make sure nobody else knows the new one. List every account whose role is administrator and confirm that each one is expected.
+3. **The two old remote branches.** `origin/Frontend/backend` and `origin/hamza` still carry that script in their latest version. Decide whether to delete them (this change was **not** made here). Deleting a branch does not remove its commits from other branches or from clones, so item 2 matters more.
+4. **Check the production environment** (the other open items of the security check): `NODE_ENV=production`, a long random `JWT_SECRET`, a strong administrator password and an administrator name that is not the default, all `R2_*` names set, the feature switches as intended, and `AI_ENABLED` off until the provider's terms are confirmed (section 14.5).
+
+**Not done here, on purpose.** No dependency upgrade, no change to the sanitizer, the sign-in, the routes or the error handler, no history rewrite, no branch deleted, no file removed from the repository. They are the later steps of the plan, each its own change.
+
+**Tests.** Unchanged by this step (nothing but ignore rules, example files and this document changed): backend 1282, shared 514, client 695, and `tsc` clean in the client.
