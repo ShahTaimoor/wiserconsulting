@@ -1,0 +1,42 @@
+# Repo-wide safety net. backend/.gitignore and client/.gitignore keep their own rules; these catch the same things anywhere in the repo
+# (for example when a command is run from the repo root, or in shared/ and scripts/).
+
+# Environment files: real values live only in the untracked ones. The .example files are templates and ARE tracked.
+.env
+.env.*
+!.env.example
+
+# Keys, certificates with private keys and credential files: never commit these.
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+credentials.json
+service-account*.json
+serviceAccount*.json
+
+# Database dumps and backups can hold customers' personal data.
+*.dump
+*.bak
+
+# Customer files saved by the backend while it runs (the server serves this folder).
+uploads/
+
+# Build output, dependencies and caches: generated, never tracked.
+node_modules/
+.next/
+coverage/
+.vercel/
+*.tsbuildinfo
+
+# Logs and operating-system files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
