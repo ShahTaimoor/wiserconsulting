@@ -1,101 +1,151 @@
 const repository = require("../repositories/universityRepository");
-const { matchUniversities } = require("./universityMatching");
+const { TESTS, PAGE_SIZE, matchUniversities, pageResults } = require("./universityMatching");
 const { STARTER_UNIVERSITIES } = require("./universityStarterData");
 const { getWorldRows } = require("./worldUniversitySource");
+const createTtlCache = require("../utils/ttlCache");
+const { getPaginationParams } = require("../utils/pagination");
 const { AppError } = require("../middleware/errorHandler");
 
+// The country list, the counts and the universities the finder matches against. Emptied after every change.
+const cache = createTtlCache(5 * 60 * 1000);
+
+const REQUIREMENT_FIELDS = ["minFscPercent", ...Object.values(TESTS).map(([field]) => field)];
+const hasRequirement = (data) => REQUIREMENT_FIELDS.some((field) => data[field] > 0);
+
+/**
+ * A world-list entry leaves the world list only when a requirement is filled in. Without one, nothing may mark it as
+ * "requirements known", or it would be shown as open to every student.
+ */
+function changesFor(existing, data) {
+  const changes = { ...data };
+  if (hasRequirement(changes)) changes.requirementsUnknown = false;
+  else if (existing.requirementsUnknown && changes.requirementsUnknown === false) delete changes.requirementsUnknown;
+  return changes;
+}
+
 class UniversityService {
-  /**
-   * `world` true gives one page of the world-list entries as { rows, total } (search by name and country, 50 a page by default);
-   * otherwise it gives all the universities that have requirements, as an array.
-   */
-  async getAll({ world = false, country = "", q = "", page = 1, pageSize = 50 } = {}) {
-    const options = { world, country: String(country).trim(), q: String(q).trim().slice(0, 100) };
-    if (!world) return repository.findAll(options);
-    const size = Math.min(Math.max(1, Number(pageSize) || 50), 100);
-    const number = Math.max(1, Number(page) || 1);
-    const [rows, total] = await Promise.all([repository.findAll({ ...options, limit: size, skip: (number - 1) * size }), repository.count(options)]);
-    return { rows, total };
+  /** One page (50) of the list: `world` "true" gives the world-list entries, otherwise the ones with requirements. */
+  async getAll({ world = "false", country = "", q = "", page = 1 } = {}) {
+    const options = { world: world === "true", country, q };
+    const { skip, limit } = getPaginationParams({ query: { page, limit: PAGE_SIZE } });
+    const count = () => repository.count(options);
+    // A count for a search text is not kept: there is no end to the texts that can be typed.
+    const [rows, total] = await Promise.all([repository.findPage({ ...options, skip, limit }), q ? count() : cache.get(`count:${world}:${country}`, count)]);
+    return { rows, total, page, pageSize: limit };
   }
 
-  async countries() {
-    const rows = await repository.countries();
-    return rows.map((row) => ({ country: row._id, total: row.total, ready: row.ready }));
-  }
-
-  async getById(id) {
-    const university = await repository.findById(id);
-    if (!university) throw new AppError("University not found", 404);
-    return university;
+  countries() {
+    return cache.get("countries", async () => (await repository.countries()).map((row) => ({ country: row._id, total: row.total, ready: row.ready })));
   }
 
   async create(data) {
     if (await repository.findByNameCountry(data.name, data.country)) {
       throw new AppError("This university is already in the list", 409);
     }
-    return repository.create(data);
+    const created = await repository.create(hasRequirement(data) ? { ...data, requirementsUnknown: false } : data);
+    cache.clear();
+    return created;
   }
 
   async update(id, data) {
-    const updated = await repository.update(id, data);
+    const existing = await repository.findById(id);
+    if (!existing) throw new AppError("University not found", 404);
+    if (data.name !== undefined || data.country !== undefined) {
+      const same = await repository.findByNameCountry(data.name ?? existing.name, data.country ?? existing.country);
+      if (same && String(same._id) !== String(existing._id)) throw new AppError("This university is already in the list", 409);
+    }
+    const updated = await repository.update(id, changesFor(existing, data));
     if (!updated) throw new AppError("University not found", 404);
+    cache.clear();
     return updated;
   }
 
   async remove(id) {
     const removed = await repository.remove(id);
     if (!removed) throw new AppError("University not found", 404);
+    cache.clear();
   }
 
   /** Rows from a spreadsheet: a university already in the list (same name and country) is updated, the rest are added. */
   async importRows(rows) {
-    let added = 0;
-    let updated = 0;
+    const stored = await repository.findByNames(rows.map((row) => row.name));
+    const inserts = new Map();
+    const updates = new Map();
+    let repeated = 0;
     for (const row of rows) {
-      const existing = await repository.findByNameCountry(row.name, row.country);
+      const key = repository.key(row);
+      const existing = stored.get(key);
       if (existing) {
-        await repository.update(existing._id, row);
-        updated += 1;
+        updates.set(key, { id: existing._id, data: { ...updates.get(key)?.data, ...changesFor(existing, row) } });
+        repeated += 1;
+      } else if (inserts.has(key)) {
+        Object.assign(inserts.get(key), row);
+        repeated += 1;
       } else {
-        await repository.create(row);
-        added += 1;
+        inserts.set(key, { ...row });
       }
     }
-    return { added, updated };
+    try {
+      await repository.saveMany({ inserts: [...inserts.values()], updates: [...updates.values()] });
+    } finally {
+      cache.clear();
+    }
+    return { added: inserts.size, updated: repeated };
   }
 
-  /** The built-in starter list. Only the ones not already in the list are added; nothing existing is touched. */
+  /**
+   * The built-in starter list, a part at a time so the page can show how far it has got. A new one is added; one that is only
+   * known from the world list gets the starter estimates; anything that already has requirements is not touched.
+   */
   async loadStarter({ offset = 0, limit = 40 } = {}) {
     const total = STARTER_UNIVERSITIES.length;
-    const start = Math.min(Math.max(0, Number(offset) || 0), total);
-    const end = Math.min(total, start + Math.min(Math.max(1, Number(limit) || 40), 100));
-    let added = 0;
-    for (const row of STARTER_UNIVERSITIES.slice(start, end)) {
-      if (await repository.findByNameCountry(row.name, row.country)) continue;
-      await repository.create(row);
-      added += 1;
+    const start = Math.min(offset, total);
+    const end = Math.min(total, start + Math.min(limit, 100));
+    const part = STARTER_UNIVERSITIES.slice(start, end);
+    const stored = await repository.findByNames(part.map((row) => row.name));
+    const inserts = [];
+    const updates = [];
+    for (const row of part) {
+      const existing = stored.get(repository.key(row));
+      if (!existing) inserts.push(row);
+      else if (existing.requirementsUnknown) updates.push({ id: existing._id, data: { ...row, requirementsUnknown: false } });
     }
-    // The list is loaded a part at a time so the page can show how far it has got.
-    return { added, skipped: end - start - added, total, next: end, done: end >= total };
+    try {
+      await repository.saveMany({ inserts, updates });
+    } finally {
+      cache.clear();
+    }
+    return { added: inserts.length, updated: updates.length, skipped: part.length - inserts.length - updates.length, total, next: end, done: end >= total };
   }
 
   /** The world list, a part at a time (so the page can show progress). Only the ones not already stored are added. */
   async loadWorld({ offset = 0, limit = 500 } = {}) {
     const rows = await getWorldRows();
     const total = rows.length;
-    const start = Math.min(Math.max(0, Number(offset) || 0), total);
-    const end = Math.min(total, start + Math.min(Math.max(1, Number(limit) || 500), 1000));
+    const start = Math.min(offset, total);
+    const end = Math.min(total, start + limit);
     const part = rows.slice(start, end);
-    const have = await repository.existingKeys(part.map((row) => row.name));
-    const fresh = part.filter((row) => !have.has(`${row.name}|${row.country}`.toLowerCase()));
-    if (fresh.length > 0) await repository.insertMany(fresh);
+    const stored = await repository.findByNames(part.map((row) => row.name));
+    const fresh = part.filter((row) => !stored.has(repository.key(row)));
+    if (fresh.length > 0) {
+      try {
+        await repository.insertMany(fresh);
+      } finally {
+        cache.clear();
+      }
+    }
     return { added: fresh.length, skipped: part.length - fresh.length, total, next: end, done: end >= total };
   }
 
-  async match({ includeNotEligible, includeUnknown, ...student }) {
-    const universities = await repository.findActive({ includeUnknown: Boolean(includeUnknown), country: student.country });
-    return matchUniversities(universities, student, { includeNotEligible, includeUnknown: Boolean(includeUnknown) });
+  /** The student's marks are used for this answer only; they are not stored. */
+  async match({ includeNotEligible, includeUnknown, status, page, ...student }) {
+    const ready = await cache.get("ready", () => repository.findReady());
+    const unknown = includeUnknown ? await repository.findUnknown({ country: student.country }) : { rows: [], total: 0 };
+    const results = matchUniversities([...ready, ...unknown.rows], student, { includeNotEligible, includeUnknown });
+    return { ...pageResults(results, { status, page }), unknownTotal: unknown.total, unknownShown: unknown.rows.length };
   }
 }
 
 module.exports = new UniversityService();
+module.exports.changesFor = changesFor;
+module.exports.clearCache = () => cache.clear();

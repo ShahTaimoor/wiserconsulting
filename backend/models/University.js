@@ -54,6 +54,8 @@ const universitySchema = new mongoose.Schema(
 
 universitySchema.index({ country: 1, name: 1 });
 universitySchema.index({ isActive: 1 });
-universitySchema.index({ requirementsUnknown: 1, country: 1 });
+universitySchema.index({ requirementsUnknown: 1, country: 1, name: 1 });
+// Finding "the same university" ignores letter case. A query must ask for the same collation to use this index.
+universitySchema.index({ name: 1, country: 1 }, { name: "name_country_ci", collation: { locale: "en", strength: 2 } });
 
 module.exports = mongoose.model("University", universitySchema);

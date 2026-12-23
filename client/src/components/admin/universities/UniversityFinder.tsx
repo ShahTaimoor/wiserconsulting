@@ -3,8 +3,8 @@
 import { Fragment, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ExternalLink, Loader2, Search } from "lucide-react";
-import { CountryCount, MatchResult, MatchStatus, TestKey, University, universityService } from "@/services/universityService";
-import { EmptyRow, Pill, SheetButton, SheetTable, Td, Th, Thead, Tr, sheetInput } from "@/components/admin/Sheet";
+import { CountryCount, MatchRequest, MatchResponse, MatchResult, MatchStatus, TestKey, University, universityService } from "@/services/universityService";
+import { EmptyRow, Pill, SheetButton, SheetPagination, SheetRetry, SheetTable, Td, Th, Thead, Tr, sheetInput } from "@/components/admin/Sheet";
 
 const TESTS: { key: TestKey; label: string; hint: string }[] = [
   { key: "ielts", label: "IELTS", hint: "overall, e.g. 6.5" },
@@ -109,16 +109,53 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
   const [showAll, setShowAll] = useState(false);
   const [showUnknown, setShowUnknown] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState<MatchResult[] | null>(null);
+  const [results, setResults] = useState<MatchResponse | null>(null);
+  // The marks of the search on screen, used to turn its pages. Kept in the page only; nothing is stored.
+  const [criteria, setCriteria] = useState<MatchRequest | null>(null);
+  const [turning, setTurning] = useState(false);
+  const [error, setError] = useState<{ message: string; retry: () => void } | null>(null);
   const [asked, setAsked] = useState("");
   const [open, setOpen] = useState<string | null>(null);
 
   const readyTotal = useMemo(() => countries.reduce((sum, c) => sum + c.ready, 0), [countries]);
 
-  const find = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const search = async (request: MatchRequest, name: string) => {
     const token = localStorage.getItem("token");
     if (!token) return toast.error("Please log in again");
+    setLoading(true);
+    setError(null);
+    try {
+      setResults(await universityService.match(request, token));
+      setCriteria(request);
+      setAsked(name);
+      setOpen(null);
+    } catch (err) {
+      // Older results would look like the answer to the new marks, so they are removed.
+      setResults(null);
+      setError({ message: err instanceof Error ? err.message : "Could not search", retry: () => search(request, name) });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const turnPage = async (status: MatchStatus, page: number) => {
+    const token = localStorage.getItem("token");
+    if (!token || !criteria) return toast.error("Please log in again");
+    setTurning(true);
+    setError(null);
+    try {
+      const next = await universityService.match({ ...criteria, status, page }, token);
+      setResults((prev) => (prev ? { ...prev, sections: { ...prev.sections, [status]: next.sections[status] } } : next));
+      setOpen(null);
+    } catch (err) {
+      setError({ message: err instanceof Error ? err.message : "Could not load the page", retry: () => turnPage(status, page) });
+    } finally {
+      setTurning(false);
+    }
+  };
+
+  const find = (event: React.FormEvent) => {
+    event.preventDefault();
     const percentage = Number(fsc);
     if (fsc.trim() === "" || !Number.isFinite(percentage) || percentage < 0 || percentage > 100) return toast.error("Enter the FSc percentage (0 to 100)");
     const tests: Partial<Record<TestKey, number | null>> = {};
@@ -129,19 +166,8 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
       if (!Number.isFinite(value) || value < 0) return toast.error(`${label} score is not a number`);
       tests[key] = value;
     }
-    setLoading(true);
-    try {
-      setResults(await universityService.match({ fscPercent: percentage, tests, country, field, includeNotEligible: showAll, includeUnknown: showUnknown }, token));
-      setAsked(studentName.trim());
-      setOpen(null);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not search");
-    } finally {
-      setLoading(false);
-    }
+    search({ fscPercent: percentage, tests, country, field: field.trim(), includeNotEligible: showAll, includeUnknown: showUnknown }, studentName.trim());
   };
-
-  const counts = (status: MatchStatus) => results?.filter((r) => r.status === status).length ?? 0;
 
   return (
     <>
@@ -198,18 +224,25 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
         </div>
       </form>
 
+      {error && <SheetRetry message={error.message} onRetry={error.retry} />}
+
       {results && (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             <span className="font-semibold text-slate-800">{asked ? `Results for ${asked}` : "Results"}:</span>
-            <Pill tone="green">{counts("eligible")} can apply</Pill>
-            <Pill tone="blue">{results.filter((r) => r.options.withScholarship).length} with scholarship</Pill>
-            <Pill tone="yellow">{counts("needs_test")} need an English test</Pill>
-            <Pill tone="purple">{counts("close")} close</Pill>
-            {showUnknown && <Pill tone="gray">{counts("check_official")} to check on their site</Pill>}
+            <Pill tone="green">{results.counts.eligible} can apply</Pill>
+            <Pill tone="blue">{results.withScholarship} with scholarship</Pill>
+            <Pill tone="yellow">{results.counts.needs_test} need an English test</Pill>
+            <Pill tone="purple">{results.counts.close} close</Pill>
+            {criteria?.includeUnknown && <Pill tone="gray">{results.counts.check_official} to check on their site</Pill>}
           </div>
+          {results.unknownTotal > results.unknownShown && (
+            <p className="mb-3 text-xs text-amber-700">
+              Only the first {results.unknownShown} of {results.unknownTotal.toLocaleString()} world-list universities are included. Pick a country, or search them in the University list tab.
+            </p>
+          )}
 
-          {results.length === 0 ? (
+          {results.total === 0 ? (
             <SheetTable count={0} unit="universities">
               <Thead>
                 <Th>University</Th>
@@ -220,15 +253,22 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
             </SheetTable>
           ) : (
             SECTIONS.map(({ status, title, note }) => {
-              const rows = results.filter((r) => r.status === status);
-              if (rows.length === 0) return null;
+              const section = results.sections[status];
+              if (!section || section.rows.length === 0) return null;
+              const { rows, page } = section;
+              const total = results.counts[status];
               return (
                 <div key={status} className="mb-5">
                   <h3 className="text-sm font-bold text-slate-800">
-                    {title} <span className="font-normal text-slate-500">({rows.length})</span>
+                    {title} <span className="font-normal text-slate-500">({total})</span>
                   </h3>
                   <p className="mb-1.5 text-xs text-slate-500">{note}</p>
-                  <SheetTable count={rows.length} unit="universities" minWidth={860}>
+                  <SheetTable
+                    count={total}
+                    unit="universities"
+                    minWidth={860}
+                    footer={<SheetPagination page={page} pageSize={results.pageSize} total={total} onPage={(next) => turnPage(status, next)} disabled={turning} />}
+                  >
                     <Thead>
                       <Th>University</Th>
                       <Th>Country</Th>
@@ -242,7 +282,7 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
                         const id = r.university._id;
                         return (
                           <Fragment key={id}>
-                            <Tr n={index + 1}>
+                            <Tr n={(page - 1) * results.pageSize + index + 1}>
                               <Td>
                                 <div className="font-semibold">{r.university.name}</div>
                                 {r.university.website && (
@@ -278,7 +318,7 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
               );
             })
           )}
-          <p className="text-xs text-slate-500">This is an estimate from the list kept here. The university makes the final decision, so always check the official site.</p>
+          <p className="text-xs text-slate-500">This is an estimate. The university makes the final decision, so always check the official site.</p>
         </>
       )}
     </>

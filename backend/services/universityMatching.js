@@ -142,4 +142,27 @@ function matchUniversities(universities, student, { includeNotEligible = false, 
   return results;
 }
 
-module.exports = { TESTS, evaluate, matchUniversities, matchesFilters };
+const PAGE_SIZE = 50;
+
+/**
+ * Cuts the results into their groups, 50 rows each. With `status` only that group is returned, at the page asked for;
+ * without it every group that has rows is returned at its first page. The counts are always for all results.
+ */
+function pageResults(results, { status, page = 1, size = PAGE_SIZE } = {}) {
+  const counts = Object.fromEntries(Object.keys(ORDER).map((key) => [key, 0]));
+  let withScholarship = 0;
+  for (const result of results) {
+    counts[result.status] += 1;
+    if (result.options.withScholarship) withScholarship += 1;
+  }
+  const sections = {};
+  for (const key of status ? [status] : Object.keys(ORDER)) {
+    if (!status && counts[key] === 0) continue;
+    const last = Math.max(1, Math.ceil(counts[key] / size));
+    const current = status ? Math.min(Math.max(1, page), last) : 1;
+    sections[key] = { page: current, rows: results.filter((result) => result.status === key).slice((current - 1) * size, current * size) };
+  }
+  return { total: results.length, counts, withScholarship, pageSize: size, sections };
+}
+
+module.exports = { TESTS, PAGE_SIZE, evaluate, matchUniversities, matchesFilters, pageResults };
