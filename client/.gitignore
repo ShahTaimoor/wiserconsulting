@@ -37,7 +37,19 @@ yarn-error.log*
 .env.development.local
 .env.test.local
 .env.production.local
+# any other .env.<name> (for example .env.production or .env.staging) holds real values too; only the example is tracked
+.env.*
 !.env.example
+
+# keys and credential files (*.pem is ignored above)
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+credentials.json
+service-account*.json
+serviceAccount*.json
 # vercel
 .vercel
 
