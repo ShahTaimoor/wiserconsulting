@@ -18,6 +18,8 @@ const validate = (schema) => {
         query: req.query
       });
       if (parsed && parsed.body !== undefined) req.body = parsed.body;
+      // Express 5 does not allow req.query to be replaced, so a cleaned query is kept beside it.
+      if (parsed && parsed.query !== undefined) req.validatedQuery = parsed.query;
       next();
     } catch (error) {
       next(error);

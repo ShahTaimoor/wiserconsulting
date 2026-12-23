@@ -1,3 +1,5 @@
+import { apiRequest } from "@/lib/apiClient";
+
 export interface University {
   _id: string;
   name: string;
@@ -41,6 +43,8 @@ export interface MatchRequest {
   field?: string;
   includeNotEligible?: boolean;
   includeUnknown?: boolean;
+  status?: MatchStatus;
+  page?: number;
 }
 
 export type MatchStatus = "eligible" | "needs_test" | "close" | "check_official" | "not_eligible";
@@ -53,6 +57,8 @@ export interface CountryCount {
 
 export interface LoadPart {
   added: number;
+  /** Starter list only: world-list entries that got requirements. */
+  updated?: number;
   skipped: number;
   total: number;
   next: number;
@@ -77,58 +83,61 @@ export interface MatchResult {
   options: { withoutScholarship: boolean; withScholarship: boolean };
 }
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+export interface UniversityPage {
+  rows: University[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export interface MatchResponse {
+  total: number;
+  counts: Record<MatchStatus, number>;
+  withScholarship: number;
+  pageSize: number;
+  sections: Partial<Record<MatchStatus, { page: number; rows: MatchResult[] }>>;
+  unknownTotal: number;
+  unknownShown: number;
+}
 
-/**
- * One request. When the server cannot be reached at all (it is restarting, or the connection dropped) a request that is safe to
- * repeat is tried again twice, then the error says so in plain words instead of the browser's "Failed to fetch".
- * Adding or editing one university is not repeated, so nothing can be saved twice.
- */
-async function call<T>(path: string, token: string, method = "GET", body?: unknown, repeatable = method === "GET"): Promise<T> {
-  let response: Response | undefined;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      response = await fetch(`${API_URL}/universities${path}`, {
-        method,
-        headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-        cache: "no-store",
-      });
-      break;
-    } catch {
-      if (!repeatable || attempt === 2) throw new Error("Cannot reach the server. Check that the backend is running and try again.");
-      await wait(1200 * (attempt + 1));
-    }
-  }
-  if (!response) throw new Error("Cannot reach the server. Check that the backend is running and try again.");
-  const json = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const detail = Array.isArray(json?.errors) && json.errors[0]?.message ? `: ${json.errors[0].message}` : "";
-    throw new Error((json?.message || "Request failed") + detail);
-  }
-  return json.data as T;
+// What has already been read is kept for a few minutes, so switching a tab or a page does not ask the server again.
+const KEEP_MS = 2 * 60 * 1000;
+const kept = new Map<string, { at: number; value: Promise<unknown> }>();
+const forget = () => kept.clear();
+
+function read<T>(path: string, token: string): Promise<T> {
+  const key = `${token} ${path}`;
+  const found = kept.get(key);
+  if (found && Date.now() - found.at < KEEP_MS) return found.value as Promise<T>;
+  const value = apiRequest<T>(`/universities${path}`, { token });
+  kept.set(key, { at: Date.now(), value });
+  value.catch(() => kept.delete(key));
+  return value;
+}
+
+/** A change: what was kept is out of date afterwards, also when only part of it was saved. */
+function write<T>(path: string, token: string, method: "POST" | "PUT" | "DELETE", body?: unknown, repeatable = false): Promise<T> {
+  return apiRequest<T>(`/universities${path}`, { token, method, body, repeatable }).finally(forget);
 }
 
 export const universityService = {
-  /** The universities that have requirements. */
-  getAll: (token: string) => call<University[]>("", token),
-  /** One page of the world list (name and website only), narrowed by country and/or name. */
-  getWorld: (token: string, options: { country?: string; q?: string; page?: number; pageSize?: number } = {}) => {
-    const params = new URLSearchParams({ world: "true", page: String(options.page ?? 1), pageSize: String(options.pageSize ?? 50) });
+  /** Drops what was kept, so the next read asks the server again. */
+  refresh: forget,
+  /** One page (50) of the list; `world` true for the world list (name and website only). */
+  getPage: (token: string, options: { world?: boolean; country?: string; q?: string; page?: number } = {}) => {
+    const params = new URLSearchParams({ world: String(Boolean(options.world)), page: String(options.page ?? 1) });
     if (options.country) params.set("country", options.country);
     if (options.q) params.set("q", options.q);
-    return call<{ rows: University[]; total: number }>(`?${params.toString()}`, token);
+    return read<UniversityPage>(`?${params.toString()}`, token);
   },
-  countries: (token: string) => call<CountryCount[]>("/countries", token),
-  create: (input: Partial<UniversityInput>, token: string) => call<University>("", token, "POST", input),
-  update: (id: string, input: Partial<UniversityInput>, token: string) => call<University>(`/${id}`, token, "PUT", input),
-  remove: (id: string, token: string) => call<null>(`/${id}`, token, "DELETE"),
-  match: (request: MatchRequest, token: string) => call<MatchResult[]>("/match", token, "POST", request, true),
-  importRows: (rows: Record<string, string>[], token: string) => call<{ added: number; updated: number }>("/import", token, "POST", { rows }, true),
+  countries: (token: string) => read<CountryCount[]>("/countries", token),
+  create: (input: Partial<UniversityInput>, token: string) => write<University>("", token, "POST", input),
+  update: (id: string, input: Partial<UniversityInput>, token: string) => write<University>(`/${id}`, token, "PUT", input),
+  remove: (id: string, token: string) => write<null>(`/${id}`, token, "DELETE"),
+  match: (request: MatchRequest, token: string) => apiRequest<MatchResponse>("/universities/match", { token, method: "POST", body: request, repeatable: true }),
+  importRows: (rows: Record<string, string>[], token: string) => write<{ added: number; updated: number }>("/import", token, "POST", { rows }, true),
   /** Loads one part of the starter list. Call again with `next` until `done`. */
-  loadStarter: (token: string, offset = 0, limit = 40) => call<LoadPart>("/starter", token, "POST", { offset, limit }, true),
+  loadStarter: (token: string, offset = 0, limit = 40) => write<LoadPart>("/starter", token, "POST", { offset, limit }, true),
   /** Loads one part of the world list (10,000+ universities: name and website only). */
-  loadWorld: (token: string, offset = 0, limit = 500) => call<LoadPart>("/world-list", token, "POST", { offset, limit }, true),
+  loadWorld: (token: string, offset = 0, limit = 500) => write<LoadPart>("/world-list", token, "POST", { offset, limit }, true),
 };

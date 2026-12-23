@@ -1,7 +1,7 @@
 // University Finder matching. Pure functions: no database, no network.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { evaluate, matchUniversities } = require('../services/universityMatching');
+const { evaluate, matchUniversities, pageResults } = require('../services/universityMatching');
 const { STARTER_UNIVERSITIES } = require('../services/universityStarterData');
 const { createUniversitySchema, importUniversitiesSchema, matchSchema } = require('../validations/universityValidation');
 
@@ -143,4 +143,14 @@ test('links must be http(s): javascript: and data: links are refused', () => {
     assert.equal(createUniversitySchema.safeParse({ body: { ...base, [field]: 'https://ok.edu/x' } }).success, true, field);
     assert.equal(createUniversitySchema.safeParse({ body: { ...base, [field]: '' } }).success, true, field);
   }
+});
+
+test('results are cut into groups of 50, with counts for all of them', () => {
+  const list = Array.from({ length: 60 }, (_, i) => uni({ name: `U${String(i).padStart(2, '0')}` }));
+  const results = matchUniversities(list, { fscPercent: 90, tests: { ielts: 7 } });
+  const first = pageResults(results);
+  assert.equal(first.counts.eligible, 60);
+  assert.deepEqual(Object.keys(first.sections), ['eligible']);
+  assert.equal(first.sections.eligible.rows.length, 50);
+  assert.equal(pageResults(results, { status: 'eligible', page: 9 }).sections.eligible.page, 2);
 });
