@@ -24,8 +24,13 @@ const universitySchema = new mongoose.Schema(
     minDuolingo: score,
     minOxford: score,
 
+    // true when an FSc student must do a foundation year (or similar) first. No default: when it was never set, the notes are read.
+    foundationRequired: { type: Boolean },
+
     // Money
     tuitionPerYear: text, // free text, e.g. "GBP 18,000"
+    tuitionAmount: score, // the same as a number, for the budget filter
+    tuitionCurrency: text, // e.g. "GBP"
 
     // Scholarship (optional)
     scholarshipAvailable: { type: Boolean, default: false },
@@ -54,6 +59,8 @@ const universitySchema = new mongoose.Schema(
 
 universitySchema.index({ country: 1, name: 1 });
 universitySchema.index({ isActive: 1 });
-universitySchema.index({ requirementsUnknown: 1, country: 1 });
+universitySchema.index({ requirementsUnknown: 1, country: 1, name: 1 });
+// Finding "the same university" ignores letter case. A query must ask for the same collation to use this index.
+universitySchema.index({ name: 1, country: 1 }, { name: "name_country_ci", collation: { locale: "en", strength: 2 } });
 
 module.exports = mongoose.model("University", universitySchema);

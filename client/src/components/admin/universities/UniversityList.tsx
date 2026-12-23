@@ -1,23 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Download, Globe2, Pencil, Plus, Sparkles, Trash2, Upload } from "lucide-react";
+import { Download, Globe2, Pencil, Plus, Sparkles, Trash2, Upload } from "lucide-react";
 import { CountryCount, LoadPart, University, universityService } from "@/services/universityService";
 import { csvToUniversityRows, universityTemplateCsv } from "@/utils/universityCsv";
-import { EmptyRow, Pill, SheetButton, SheetMessage, SheetTable, SheetToolbar, Td, Th, Thead, Tr, sheetInput } from "@/components/admin/Sheet";
+import { EmptyRow, Pill, SheetButton, SheetMessage, SheetPagination, SheetProgress, SheetRetry, SheetTable, SheetToolbar, Td, Th, Thead, Tr, sheetInput } from "@/components/admin/Sheet";
+import { ConfirmDialog } from "@/components/tourist-visa/ConfirmDialog";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import UniversityFormModal from "./UniversityFormModal";
 
 const PAGE_SIZE = 50;
+// Small enough for one request (the server takes at most 100 KB at a time).
+const IMPORT_PART = 40;
 const dash = (value: number | null) => (value ? String(value) : "-");
 
-export default function UniversityList({ universities, countries, onChanged }: { universities: University[]; countries: CountryCount[]; onChanged: () => void }) {
+export default function UniversityList({ countries, version, onChanged }: { countries: CountryCount[]; version: number; onChanged: () => void }) {
   const [mode, setMode] = useState<"mine" | "world">("mine");
-  const [worldRows, setWorldRows] = useState<University[]>([]);
-  const [worldFound, setWorldFound] = useState(0);
-  const [worldLoading, setWorldLoading] = useState(false);
+  const [rows, setRows] = useState<University[]>([]);
+  const [total, setTotal] = useState(0);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const mineTotal = useMemo(() => countries.reduce((sum, c) => sum + c.ready, 0), [countries]);
   const worldTotal = useMemo(() => countries.reduce((sum, c) => sum + (c.total - c.ready), 0), [countries]);
   const [search, setSearch] = useState("");
+  const q = useDebouncedValue(search.trim());
   const [country, setCountry] = useState("");
   const [editing, setEditing] = useState<University | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -25,21 +33,45 @@ export default function UniversityList({ universities, countries, onChanged }: {
   const [report, setReport] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
   const [page, setPage] = useState(1);
+  const [deleting, setDeleting] = useState<University | null>(null);
+  const [askWorld, setAskWorld] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const world = mode === "world";
-  const mine = universities.filter(
-    (u) => (!country || u.country === country) && (!search.trim() || `${u.name} ${u.city} ${u.country}`.toLowerCase().includes(search.trim().toLowerCase())),
-  );
-  // My list is cut into pages here; the world list is too big, so the server sends one page at a time.
-  const total = world ? worldFound : mine.length;
+  const start = (page - 1) * PAGE_SIZE;
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const current = Math.min(page, pageCount);
-  const start = (current - 1) * PAGE_SIZE;
-  const visible = world ? worldRows : mine.slice(start, start + PAGE_SIZE);
-  // Back to the first page whenever the search, the country or the list changes.
-  useEffect(() => setPage(1), [search, country, mode]);
+  // The server sends one page at a time, narrowed by country and name.
+  useEffect(() => {
+    const t = localStorage.getItem("token");
+    if (!t) return;
+    let stale = false;
+    setListLoading(true);
+    universityService
+      .getPage(t, { world, country, q, page })
+      .then((result) => {
+        if (stale) return;
+        // The last row of the last page was removed: go back to the page that is now last.
+        if (result.rows.length === 0 && result.total > 0) return setPage(Math.ceil(result.total / PAGE_SIZE));
+        setRows(result.rows);
+        setTotal(result.total);
+        setListError("");
+      })
+      .catch((error) => {
+        if (stale) return;
+        setRows([]);
+        setTotal(0);
+        setListError(error instanceof Error ? error.message : "Could not load the list");
+      })
+      .finally(() => !stale && setListLoading(false));
+    return () => {
+      stale = true;
+    };
+  }, [world, country, q, page, version, attempt]);
+
+  const retry = useCallback(() => {
+    universityService.refresh();
+    setAttempt((value) => value + 1);
+  }, []);
 
   const token = () => {
     const value = localStorage.getItem("token");
@@ -48,7 +80,7 @@ export default function UniversityList({ universities, countries, onChanged }: {
   };
 
   const remove = async (u: University) => {
-    if (!window.confirm(`Delete ${u.name}?`)) return;
+    setDeleting(null);
     const t = token();
     if (!t) return;
     try {
@@ -69,23 +101,26 @@ export default function UniversityList({ universities, countries, onChanged }: {
     try {
       let offset = 0;
       let added = 0;
+      let updated = 0;
       let skipped = 0;
       for (;;) {
         const result = await part(t, offset);
         added += result.added;
         skipped += result.skipped;
+        updated += result.updated ?? 0;
         offset = result.next;
         setProgress(result.total ? Math.min(100, Math.round((offset / result.total) * 100)) : 100);
         if (result.done) break;
       }
       setProgress(100);
       await new Promise((resolve) => setTimeout(resolve, 400));
-      toast.success(`${added} ${label} added${skipped ? `, ${skipped} were already in the list` : ""}`);
-      onChanged();
-      if (kind === "world") setMode("world");
+      toast.success(`${added} ${label} added${updated ? `, ${updated} world-list entries got requirements` : ""}${skipped ? `, ${skipped} were already in the list` : ""}`);
+      if (kind === "world") switchTo("world");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not load the list");
     } finally {
+      // Also after a failure: the parts before it were saved.
+      onChanged();
       setBusy("");
       setProgress(null);
     }
@@ -93,33 +128,17 @@ export default function UniversityList({ universities, countries, onChanged }: {
 
   const loadStarter = () => loadInParts("starter", (t, offset) => universityService.loadStarter(t, offset), "universities");
   const loadWorld = () => {
-    if (!window.confirm("Load the world list of 10,000+ universities (name and website only, no requirements)? This takes about a minute.")) return;
+    setAskWorld(false);
     return loadInParts("world", (t, offset) => universityService.loadWorld(t, offset), "world-list universities");
   };
 
-  // The world list is too big to load whole: the server sends one page of it at a time, narrowed by country and name.
-  useEffect(() => {
-    if (!world) return;
-    const t = localStorage.getItem("token");
-    if (!t) return;
-    let stale = false;
-    setWorldLoading(true);
-    const timer = setTimeout(() => {
-      universityService
-        .getWorld(t, { country, q: search.trim(), page: current, pageSize: PAGE_SIZE })
-        .then((result) => {
-          if (stale) return;
-          setWorldRows(result.rows);
-          setWorldFound(result.total);
-        })
-        .catch((error) => !stale && toast.error(error instanceof Error ? error.message : "Could not load the world list"))
-        .finally(() => !stale && setWorldLoading(false));
-    }, 250);
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
-  }, [world, country, search, current, universities]);
+  const switchTo = (next: "mine" | "world") => {
+    setMode(next);
+    setCountry("");
+    setPage(1);
+    setRows([]);
+    setTotal(0);
+  };
 
   const importFile = async (file: File) => {
     const t = token();
@@ -131,17 +150,27 @@ export default function UniversityList({ universities, countries, onChanged }: {
       if (rows.length === 0) throw new Error("The file has no rows. Use the template: first row is the column names.");
       let added = 0;
       let updated = 0;
-      for (let i = 0; i < rows.length; i += 100) {
-        const result = await universityService.importRows(rows.slice(i, i + 100), t);
-        added += result.added;
-        updated += result.updated;
+      setProgress(0);
+      for (let i = 0; i < rows.length; i += IMPORT_PART) {
+        try {
+          const result = await universityService.importRows(rows.slice(i, i + IMPORT_PART), t);
+          added += result.added;
+          updated += result.updated;
+        } catch (error) {
+          // The server counts rows inside one part; show the row number of the sheet (row 1 is the header).
+          const message = error instanceof Error ? error.message : "Import failed";
+          const numbered = message.replace(/body\.rows\.(\d+)\./g, (_, n) => `row ${i + Number(n) + 2}, `);
+          throw new Error(`${numbered}${i > 0 ? ` (the first ${i} rows were saved)` : ""}`);
+        }
+        setProgress(Math.min(100, Math.round(((i + IMPORT_PART) / rows.length) * 100)));
       }
       toast.success(`Import finished: ${added} added, ${updated} updated`);
       setReport(ignored.length ? `Columns not used: ${ignored.join(", ")}` : "");
-      onChanged();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Import failed");
     } finally {
+      onChanged();
+      setProgress(null);
       setBusy("");
       if (fileInput.current) fileInput.current.value = "";
     }
@@ -158,26 +187,32 @@ export default function UniversityList({ universities, countries, onChanged }: {
 
   return (
     <>
-      {universities.length === 0 && (
+      {mineTotal === 0 && (
         <SheetMessage kind="info">
-          The list is empty, so the finder has nothing to match. Add universities one by one, import your own sheet, or load the starter list (about 30 universities in the UK, Canada, Europe and China,
-          marked &quot;to verify&quot;).
+          The list is empty, so the finder has nothing to match. Add universities one by one, import your own sheet, or load the starter list (estimates, every entry marked &quot;to verify&quot;).
         </SheetMessage>
       )}
       {report && <SheetMessage kind="info">{report}</SheetMessage>}
+      {listError && <SheetRetry message={listError} onRetry={retry} />}
 
       <div className="mb-2 inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-xs font-semibold">
-        <button type="button" onClick={() => setMode("mine")} className={`rounded px-3 py-1 ${!world ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-          My list ({universities.length})
+        <button type="button" onClick={() => switchTo("mine")} className={`rounded px-3 py-1 ${!world ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+          My list ({mineTotal.toLocaleString()})
         </button>
-        <button type="button" onClick={() => setMode("world")} className={`rounded px-3 py-1 ${world ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+        <button type="button" onClick={() => switchTo("world")} className={`rounded px-3 py-1 ${world ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
           World list ({worldTotal.toLocaleString()})
         </button>
       </div>
 
       <SheetToolbar>
-        <input className={`${sheetInput} w-48`} placeholder="Search university..." value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className={sheetInput} value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Country">
+        <input className={`${sheetInput} w-48`} placeholder="Search university..." value={search} onChange={(e) => {
+          setSearch(e.target.value);
+          setPage(1);
+        }} />
+        <select className={sheetInput} value={country} onChange={(e) => {
+          setCountry(e.target.value);
+          setPage(1);
+        }} aria-label="Country">
           <option value="">All countries</option>
           {countries
             .filter((c) => (world ? c.total - c.ready > 0 : c.ready > 0))
@@ -191,7 +226,7 @@ export default function UniversityList({ universities, countries, onChanged }: {
           <SheetButton onClick={loadStarter} disabled={busy !== ""}>
             <Sparkles className="h-3.5 w-3.5" /> Load starter list
           </SheetButton>
-          <SheetButton onClick={loadWorld} disabled={busy !== ""}>
+          <SheetButton onClick={() => setAskWorld(true)} disabled={busy !== ""}>
             <Globe2 className="h-3.5 w-3.5" /> Load world list
           </SheetButton>
           <SheetButton onClick={downloadTemplate}>
@@ -218,26 +253,7 @@ export default function UniversityList({ universities, countries, onChanged }: {
         count={total}
         unit="universities"
         minWidth={900}
-        footer={
-          <div className="flex flex-wrap items-center gap-3">
-            {total > 0 && (
-              <span className="inline-flex items-center gap-1.5">
-                <span>
-                  {start + 1}-{Math.min(start + PAGE_SIZE, total)} of {total.toLocaleString()}
-                </span>
-                <button type="button" onClick={() => setPage(current - 1)} disabled={current <= 1} aria-label="Previous page" className="rounded border border-slate-300 bg-white p-0.5 hover:bg-slate-100 disabled:opacity-40">
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <span className="font-semibold">
-                  Page {current} / {pageCount}
-                </span>
-                <button type="button" onClick={() => setPage(current + 1)} disabled={current >= pageCount} aria-label="Next page" className="rounded border border-slate-300 bg-white p-0.5 hover:bg-slate-100 disabled:opacity-40">
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </span>
-            )}
-          </div>
-        }
+        footer={<SheetPagination page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} disabled={listLoading} />}
       >
         <Thead>
           <Th>University</Th>
@@ -250,10 +266,12 @@ export default function UniversityList({ universities, countries, onChanged }: {
           <Th>Actions</Th>
         </Thead>
         <tbody>
-          {visible.length === 0 ? (
-            <EmptyRow colSpan={8}>{world ? (worldLoading ? "Loading..." : worldTotal === 0 ? "The world list is not loaded yet. Press “Load world list”." : "No universities match this search.") : "No universities to show."}</EmptyRow>
+          {rows.length === 0 || listLoading ? (
+            <EmptyRow colSpan={8}>
+              {listLoading ? "Loading..." : listError ? "Could not load." : world && worldTotal === 0 ? "The world list is not loaded yet. Press “Load world list”." : q || country ? "No universities match this search." : "No universities to show."}
+            </EmptyRow>
           ) : (
-            visible.map((u, index) => (
+            rows.map((u, index) => (
               <Tr key={u._id} n={start + index + 1} muted={!u.isActive}>
                 <Td>
                   <div className="font-semibold">{u.name}</div>
@@ -282,7 +300,7 @@ export default function UniversityList({ universities, countries, onChanged }: {
                     >
                       <Pencil className="h-3.5 w-3.5" /> Edit
                     </SheetButton>
-                    <SheetButton tone="danger" onClick={() => remove(u)} aria-label={`Delete ${u.name}`}>
+                    <SheetButton tone="danger" onClick={() => setDeleting(u)} aria-label={`Delete ${u.name}`}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </SheetButton>
                   </div>
@@ -293,18 +311,27 @@ export default function UniversityList({ universities, countries, onChanged }: {
         </tbody>
       </SheetTable>
 
-      {progress !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="status" aria-live="polite">
-          <div className="w-full max-w-sm rounded-xl bg-white p-6 text-center shadow-2xl">
-            <p className="text-4xl font-bold tabular-nums text-emerald-600">{progress}%</p>
-            <p className="mt-1 text-sm font-semibold text-slate-800">Loading universities...</p>
-            <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-              <div className="h-full rounded-full bg-emerald-500 transition-all duration-300" style={{ width: `${progress}%` }} />
-            </div>
-            <p className="mt-3 text-xs text-slate-500">Please wait, do not close this page.</p>
-          </div>
-        </div>
-      )}
+      {progress !== null && <SheetProgress progress={progress} label="Loading universities..." />}
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Delete university?"
+        description={deleting ? `${deleting.name} (${deleting.country}) will be removed from the list.` : ""}
+        cancelLabel="Keep"
+        confirmLabel="Delete"
+        tone="destructive"
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => deleting && remove(deleting)}
+      />
+      <ConfirmDialog
+        open={askWorld}
+        title="Load the world list?"
+        description="10,000+ universities with name and website only, no requirements. This takes a few minutes at most."
+        cancelLabel="Cancel"
+        confirmLabel="Load"
+        onCancel={() => setAskWorld(false)}
+        onConfirm={loadWorld}
+      />
 
       {formOpen && <UniversityFormModal university={editing} onClose={() => setFormOpen(false)} onSaved={onChanged} />}
     </>
