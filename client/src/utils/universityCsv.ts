@@ -13,6 +13,9 @@ export const UNIVERSITY_COLUMNS = [
   "minDuolingo",
   "minOxford",
   "tuitionPerYear",
+  "tuitionAmount",
+  "tuitionCurrency",
+  "foundationRequired",
   "scholarshipAvailable",
   "scholarshipName",
   "scholarshipPercent",
@@ -90,8 +93,8 @@ function escapeCell(value: string) {
 /** A sheet to fill in: the header and two example rows. */
 export function universityTemplateCsv(): string {
   const examples = [
-    ["Example University", "Canada", "Toronto", "https://example.edu", "https://example.edu/apply", "Engineering; Business", "75", "6.5", "90", "58", "115", "", "CAD 30,000", "yes", "Merit Scholarship", "25", "85", "7", "Awarded on FSc marks", "https://example.edu/scholarships", "1 March", "Passport; FSc transcript; IELTS result", "Create account; Upload documents; Pay fee", "Delete these example rows"],
-    ["Second Example", "United Kingdom", "Leeds", "https://example.ac.uk", "", "", "70", "6.0", "", "", "", "", "", "no", "", "", "", "", "", "", "", "", "", ""],
+    ["Example University", "Canada", "Toronto", "https://example.edu", "https://example.edu/apply", "Engineering; Business", "75", "6.5", "90", "58", "115", "", "CAD 30,000", "30000", "CAD", "no", "yes", "Merit Scholarship", "25", "85", "7", "Awarded on FSc marks", "https://example.edu/scholarships", "1 March", "Passport; FSc transcript; IELTS result", "Create account; Upload documents; Pay fee", "Delete these example rows"],
+    ["Second Example", "United Kingdom", "Leeds", "https://example.ac.uk", "", "", "70", "6.0", "", "", "", "", "", "", "", "", "no", "", "", "", "", "", "", "", "", "", ""],
   ];
   return [UNIVERSITY_COLUMNS.join(","), ...examples.map((row) => row.map(escapeCell).join(","))].join("\r\n") + "\r\n";
 }

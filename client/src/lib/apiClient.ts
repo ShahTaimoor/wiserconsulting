@@ -11,9 +11,11 @@ export interface ApiOptions {
   body?: unknown;
   /** Safe to send again, and safe to share with an identical request already on its way. True for GET. */
   repeatable?: boolean;
+  /** A file is wanted, not JSON data. */
+  file?: boolean;
 }
 
-async function send<T>(path: string, { token, method = "GET", body }: ApiOptions, repeatable: boolean): Promise<T> {
+async function send<T>(path: string, { token, method = "GET", body, file }: ApiOptions, repeatable: boolean): Promise<T> {
   let response: Response | undefined;
   for (let attempt = 0; attempt < 3 && !response; attempt += 1) {
     try {
@@ -29,6 +31,7 @@ async function send<T>(path: string, { token, method = "GET", body }: ApiOptions
     }
   }
   if (!response) throw new Error(UNREACHABLE);
+  if (file && response.ok) return (await response.blob()) as T;
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = Array.isArray(json?.errors) && json.errors[0]?.message ? `: ${json.errors[0].message}` : "";

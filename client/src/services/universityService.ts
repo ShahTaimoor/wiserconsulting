@@ -1,5 +1,8 @@
 import { apiRequest } from "@/lib/apiClient";
 
+/** The currencies the server can compare (GBP and the exchange-rate list). */
+export const CURRENCIES = ["PKR", "GBP", "USD", "EUR", "CAD", "AUD", "NZD", "CNY", "JPY", "CHF", "SEK", "NOK", "DKK", "TRY", "MYR", "SGD", "AED", "SAR", "QAR", "KWD", "OMR", "BHD", "INR", "BDT", "LKR", "NPR", "ZAR", "EGP", "KES", "NGN"];
+
 export interface University {
   _id: string;
   name: string;
@@ -15,6 +18,9 @@ export interface University {
   minDuolingo: number | null;
   minOxford: number | null;
   tuitionPerYear: string;
+  tuitionAmount?: number | null;
+  tuitionCurrency?: string;
+  foundationRequired?: boolean;
   scholarshipAvailable: boolean;
   scholarshipName: string;
   scholarshipPercent: number | null;
@@ -43,9 +49,13 @@ export interface MatchRequest {
   field?: string;
   includeNotEligible?: boolean;
   includeUnknown?: boolean;
+  maxBudget?: number;
+  budgetCurrency?: string;
   status?: MatchStatus;
   page?: number;
 }
+
+export type ReportRequest = Pick<MatchRequest, "fscPercent" | "tests" | "maxBudget" | "budgetCurrency"> & { studentName: string; ids: string[] };
 
 export type MatchStatus = "eligible" | "needs_test" | "close" | "check_official" | "not_eligible";
 
@@ -69,6 +79,8 @@ export interface MatchResult {
   university: University;
   status: MatchStatus;
   reasons: string[];
+  foundationRequired: boolean;
+  budget: { state: "not_asked" | "unknown" | "within" | "over"; amount?: number; currency?: string };
   scholarship: {
     available: boolean;
     qualifies: boolean;
@@ -98,6 +110,8 @@ export interface MatchResponse {
   sections: Partial<Record<MatchStatus, { page: number; rows: MatchResult[] }>>;
   unknownTotal: number;
   unknownShown: number;
+  tuitionUnknown: number;
+  ratesUnavailable: boolean;
 }
 
 // What has already been read is kept for a few minutes, so switching a tab or a page does not ask the server again.
@@ -135,6 +149,8 @@ export const universityService = {
   update: (id: string, input: Partial<UniversityInput>, token: string) => write<University>(`/${id}`, token, "PUT", input),
   remove: (id: string, token: string) => write<null>(`/${id}`, token, "DELETE"),
   match: (request: MatchRequest, token: string) => apiRequest<MatchResponse>("/universities/match", { token, method: "POST", body: request, repeatable: true }),
+  /** A PDF of the picked universities. */
+  report: (request: ReportRequest, token: string) => apiRequest<Blob>("/universities/report", { token, method: "POST", body: request, repeatable: true, file: true }),
   importRows: (rows: Record<string, string>[], token: string) => write<{ added: number; updated: number }>("/import", token, "POST", { rows }, true),
   /** Loads one part of the starter list. Call again with `next` until `done`. */
   loadStarter: (token: string, offset = 0, limit = 40) => write<LoadPart>("/starter", token, "POST", { offset, limit }, true),

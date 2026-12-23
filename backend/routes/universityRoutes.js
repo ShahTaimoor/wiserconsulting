@@ -14,6 +14,7 @@ router.use(universityLimiter, isAuthorized, isAdmin);
 router.get("/", validate(schemas.listSchema), controller.getAll);
 router.get("/countries", controller.countries);
 router.post("/match", validate(schemas.matchSchema), controller.match);
+router.post("/report", validate(schemas.reportSchema), controller.report);
 router.post("/import", validate(schemas.importUniversitiesSchema), controller.importRows);
 router.post("/starter", validate(schemas.loadPartSchema), controller.loadStarter);
 router.post("/world-list", validate(schemas.loadPartSchema), controller.loadWorld);

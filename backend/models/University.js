@@ -24,8 +24,13 @@ const universitySchema = new mongoose.Schema(
     minDuolingo: score,
     minOxford: score,
 
+    // true when an FSc student must do a foundation year (or similar) first. No default: when it was never set, the notes are read.
+    foundationRequired: { type: Boolean },
+
     // Money
     tuitionPerYear: text, // free text, e.g. "GBP 18,000"
+    tuitionAmount: score, // the same as a number, for the budget filter
+    tuitionCurrency: text, // e.g. "GBP"
 
     // Scholarship (optional)
     scholarshipAvailable: { type: Boolean, default: false },

@@ -142,3 +142,24 @@ test('world list: loading twice adds nothing the second time', async () => {
   assert.equal((await api('?world=true')).data.total, 1);
   source._state.cache = null;
 });
+
+test('report: a PDF of the picked universities; tuition and budget are saved and used', async () => {
+  await reset();
+  const made = await api('', 'POST', { name: 'Alpha', country: 'Canada', tuitionAmount: '20,000', tuitionCurrency: 'cad', foundationRequired: true, applySteps: ['x'.repeat(300)] });
+  assert.equal(made.status, 201);
+  assert.equal(made.data.tuitionAmount, 20000);
+  assert.equal(made.data.tuitionCurrency, 'CAD');
+  assert.equal((await api('/match', 'POST', { fscPercent: 80, maxBudget: 10000, budgetCurrency: 'CAD' })).data.total, 0);
+  const found = await api('/match', 'POST', { fscPercent: 80, maxBudget: 30000, budgetCurrency: 'CAD' });
+  assert.equal(found.data.sections.eligible.rows[0].foundationRequired, true);
+  const response = await fetch(`${base}/report`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fscPercent: 80, studentName: 'Ali Khan \u0639\u0644\u06cc', ids: [made.data._id], maxBudget: 30000, budgetCurrency: 'CAD' }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/pdf');
+  assert.match(response.headers.get('content-disposition'), /Ali-Khan.*University-Report\.pdf/);
+  assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+  assert.equal((await api('/report', 'POST', { fscPercent: 80, ids: [] })).status, 400);
+});

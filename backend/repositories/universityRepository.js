@@ -66,6 +66,9 @@ class UniversityRepository {
     ];
     if (operations.length > 0) await University.bulkWrite(operations);
   }
+  findByIds(ids) {
+    return University.find({ _id: { $in: ids } }, FIELDS).lean();
+  }
   findById(id) {
     return University.findById(id, FIELDS).lean();
   }

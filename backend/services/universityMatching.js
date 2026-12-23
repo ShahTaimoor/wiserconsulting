@@ -78,8 +78,39 @@ function checkScholarship(university, fscPercent, scores) {
   };
 }
 
+/** An entry that was never marked is read from its notes (the starter list says it there). */
+function needsFoundation(university) {
+  if (typeof university.foundationRequired === "boolean") return university.foundationRequired;
+  return /foundation year|studienkolleg/i.test(university.notes || "");
+}
+
+/** The yearly tuition as { amount, currency }: the number fields, or a text of exactly the form "GBP 18,000". */
+function tuitionOf(university) {
+  if (has(university.tuitionAmount) && university.tuitionCurrency) return { amount: university.tuitionAmount, currency: university.tuitionCurrency };
+  const found = /^\s*([A-Z]{3})\s*(\d[\d,]*)\s*$/.exec(university.tuitionPerYear || "");
+  return found ? { amount: Number(found[2].replace(/,/g, "")), currency: found[1] } : null;
+}
+
+/** Tuition against the budget. `rates` is units of each currency per 1 GBP; the same currency needs none. */
+function checkBudget(university, { maxBudget, budgetCurrency }, rates) {
+  if (!has(maxBudget)) return { state: "not_asked" };
+  const tuition = tuitionOf(university);
+  if (!tuition) return { state: "unknown" };
+  let amount = tuition.amount;
+  if (tuition.currency !== budgetCurrency) {
+    const per = (code) => (code === "GBP" ? 1 : rates && rates[code]);
+    if (!per(tuition.currency) || !per(budgetCurrency)) return { state: "unknown" };
+    amount = (tuition.amount / per(tuition.currency)) * per(budgetCurrency);
+  }
+  return { state: amount <= maxBudget ? "within" : "over", amount: Math.round(amount), currency: budgetCurrency };
+}
+
 /** One university against one student. */
-function evaluate(university, student) {
+function evaluate(university, student, rates) {
+  return { ...evaluateMarks(university, student), foundationRequired: needsFoundation(university), budget: checkBudget(university, student, rates) };
+}
+
+function evaluateMarks(university, student) {
   if (university.requirementsUnknown) {
     // From the world list: nothing is known about the entry requirements, so nothing is claimed.
     return {
@@ -128,15 +159,19 @@ function evaluate(university, student) {
 const ORDER = { eligible: 0, needs_test: 1, close: 2, check_official: 3, not_eligible: 4 };
 
 /** The universities that suit the student, best first. `includeNotEligible` also returns the ones they cannot apply to. */
-function matchUniversities(universities, student, { includeNotEligible = false, includeUnknown = false } = {}) {
+function matchUniversities(universities, student, { includeNotEligible = false, includeUnknown = false, rates } = {}) {
   const results = universities
     .filter((university) => university.isActive !== false && matchesFilters(university, student))
-    .map((university) => evaluate(university, student))
+    .map((university) => evaluate(university, student, rates))
+    .filter((result) => result.budget.state !== "over")
     .filter((result) => (result.status === "check_official" ? includeUnknown : includeNotEligible || result.status !== "not_eligible"));
 
   results.sort((a, b) => {
     if (ORDER[a.status] !== ORDER[b.status]) return ORDER[a.status] - ORDER[b.status];
     if (a.options.withScholarship !== b.options.withScholarship) return a.options.withScholarship ? -1 : 1;
+    // with a budget, the ones known to fit come before the ones whose tuition is not known
+    const unknownA = a.budget.state === "unknown";
+    if (unknownA !== (b.budget.state === "unknown")) return unknownA ? 1 : -1;
     return String(a.university.name).localeCompare(String(b.university.name));
   });
   return results;
@@ -151,9 +186,11 @@ const PAGE_SIZE = 50;
 function pageResults(results, { status, page = 1, size = PAGE_SIZE } = {}) {
   const counts = Object.fromEntries(Object.keys(ORDER).map((key) => [key, 0]));
   let withScholarship = 0;
+  let tuitionUnknown = 0;
   for (const result of results) {
     counts[result.status] += 1;
     if (result.options.withScholarship) withScholarship += 1;
+    if (result.budget?.state === "unknown") tuitionUnknown += 1;
   }
   const sections = {};
   for (const key of status ? [status] : Object.keys(ORDER)) {
@@ -162,7 +199,7 @@ function pageResults(results, { status, page = 1, size = PAGE_SIZE } = {}) {
     const current = status ? Math.min(Math.max(1, page), last) : 1;
     sections[key] = { page: current, rows: results.filter((result) => result.status === key).slice((current - 1) * size, current * size) };
   }
-  return { total: results.length, counts, withScholarship, pageSize: size, sections };
+  return { total: results.length, counts, withScholarship, tuitionUnknown, pageSize: size, sections };
 }
 
-module.exports = { TESTS, PAGE_SIZE, evaluate, matchUniversities, matchesFilters, pageResults };
+module.exports = { TESTS, PAGE_SIZE, tuitionOf, evaluate, matchUniversities, matchesFilters, pageResults };

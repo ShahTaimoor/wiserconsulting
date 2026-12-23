@@ -154,3 +154,25 @@ test('results are cut into groups of 50, with counts for all of them', () => {
   assert.equal(first.sections.eligible.rows.length, 50);
   assert.equal(pageResults(results, { status: 'eligible', page: 9 }).sections.eligible.page, 2);
 });
+
+test('foundation year: the flag wins, otherwise the notes are read', () => {
+  const student = { fscPercent: 90, tests: { ielts: 7 } };
+  assert.equal(evaluate(uni({ notes: 'Usually needs a foundation year after FSc.' }), student).foundationRequired, true);
+  assert.equal(evaluate(uni({ notes: 'A Studienkolleg year is normally needed.' }), student).foundationRequired, true);
+  assert.equal(evaluate(uni({ notes: 'needs a foundation year', foundationRequired: false }), student).foundationRequired, false);
+  assert.equal(evaluate(uni(), student).foundationRequired, false);
+});
+
+test('budget: converted with the rates, too dear is left out, unknown tuition stays and comes last', () => {
+  const list = [
+    uni({ name: 'A unknown' }),
+    uni({ name: 'B cheap', tuitionAmount: 10000, tuitionCurrency: 'GBP' }),
+    uni({ name: 'C dear', tuitionPerYear: 'USD 90,000' }),
+  ];
+  const student = { fscPercent: 90, tests: { ielts: 7 }, maxBudget: 4000000, budgetCurrency: 'PKR' };
+  const results = matchUniversities(list, student, { rates: { PKR: 350, USD: 1.25 } });
+  assert.deepEqual(results.map((r) => [r.university.name, r.budget.state]), [['B cheap', 'within'], ['A unknown', 'unknown']]);
+  assert.equal(results[0].budget.amount, 3500000);
+  // without rates only the same currency can be compared
+  assert.ok(matchUniversities(list, student).every((r) => r.budget.state === 'unknown'));
+});

@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, X } from "lucide-react";
-import { University, universityService } from "@/services/universityService";
+import { CURRENCIES, University, universityService } from "@/services/universityService";
 import { sheetInput } from "@/components/admin/Sheet";
 
 type Form = Record<string, string | boolean>;
 
-const NUMBERS = ["minFscPercent", "minIelts", "minToefl", "minPte", "minDuolingo", "minOxford", "scholarshipPercent", "scholarshipMinFscPercent", "scholarshipMinIelts"] as const;
+const NUMBERS = ["minFscPercent", "minIelts", "minToefl", "minPte", "minDuolingo", "minOxford", "scholarshipPercent", "scholarshipMinFscPercent", "scholarshipMinIelts", "tuitionAmount"] as const;
 const LISTS = ["fields", "applyDocuments", "applySteps"] as const;
 
 function toForm(u: University | null): Form {
@@ -19,6 +19,9 @@ function toForm(u: University | null): Form {
     website: u?.website ?? "",
     applyUrl: u?.applyUrl ?? "",
     tuitionPerYear: u?.tuitionPerYear ?? "",
+    tuitionCurrency: u?.tuitionCurrency ?? "",
+    // An entry that was never marked is read from its notes, as the finder does.
+    foundationRequired: u?.foundationRequired ?? /foundation year|studienkolleg/i.test(u?.notes ?? ""),
     scholarshipAvailable: u?.scholarshipAvailable ?? false,
     scholarshipName: u?.scholarshipName ?? "",
     scholarshipDetails: u?.scholarshipDetails ?? "",
@@ -101,12 +104,27 @@ export default function UniversityFormModal({ university, onClose, onSaved }: { 
             <Field label="Website">{text("website", { placeholder: "https://" })}</Field>
             <Field label="Apply link">{text("applyUrl", { placeholder: "https://" })}</Field>
             <Field label="Tuition per year">{text("tuitionPerYear", { placeholder: "e.g. GBP 18,000" })}</Field>
+            <Field label="Tuition amount (for the budget filter)">{num("tuitionAmount")}</Field>
+            <Field label="Tuition currency">
+              <select className={`${sheetInput} w-full`} value={String(form.tuitionCurrency)} onChange={(e) => set("tuitionCurrency", e.target.value)}>
+                <option value="">-</option>
+                {CURRENCIES.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label="Fields offered" hint="One per line. Leave empty if all fields." wide>
               {area("fields", 2)}
             </Field>
           </div>
 
           <p className={section}>Entry requirements (leave empty if none)</p>
+          <label className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input type="checkbox" checked={Boolean(form.foundationRequired)} onChange={(e) => set("foundationRequired", e.target.checked)} className="h-4 w-4 accent-emerald-600" />
+            An FSc student needs a foundation year first
+          </label>
           {Boolean(form.requirementsUnknown) && (
             <p className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
               This university came from the world list, so its requirements are not known. Fill in at least one requirement below and it will be matched like the others.

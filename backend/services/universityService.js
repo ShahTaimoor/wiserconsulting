@@ -1,7 +1,9 @@
 const repository = require("../repositories/universityRepository");
-const { TESTS, PAGE_SIZE, matchUniversities, pageResults } = require("./universityMatching");
+const { TESTS, PAGE_SIZE, evaluate, matchUniversities, pageResults } = require("./universityMatching");
 const { STARTER_UNIVERSITIES } = require("./universityStarterData");
 const { getWorldRows } = require("./worldUniversitySource");
+const ratesService = require("./touristVisaRatesService");
+const { buildUniversityReport } = require("../utils/universityReportPdf");
 const createTtlCache = require("../utils/ttlCache");
 const { getPaginationParams } = require("../utils/pagination");
 const { AppError } = require("../middleware/errorHandler");
@@ -21,6 +23,16 @@ function changesFor(existing, data) {
   if (hasRequirement(changes)) changes.requirementsUnknown = false;
   else if (existing.requirementsUnknown && changes.requirementsUnknown === false) delete changes.requirementsUnknown;
   return changes;
+}
+
+/** Exchange rates for a budget, or none when no budget was given or the rates cannot be had (the answer then says so). */
+async function ratesFor({ maxBudget }) {
+  if (!maxBudget) return { rates: undefined, ratesUnavailable: false };
+  try {
+    return { rates: (await ratesService.get()).rates, ratesUnavailable: false };
+  } catch {
+    return { rates: undefined, ratesUnavailable: true };
+  }
 }
 
 class UniversityService {
@@ -141,8 +153,18 @@ class UniversityService {
   async match({ includeNotEligible, includeUnknown, status, page, ...student }) {
     const ready = await cache.get("ready", () => repository.findReady());
     const unknown = includeUnknown ? await repository.findUnknown({ country: student.country }) : { rows: [], total: 0 };
-    const results = matchUniversities([...ready, ...unknown.rows], student, { includeNotEligible, includeUnknown });
-    return { ...pageResults(results, { status, page }), unknownTotal: unknown.total, unknownShown: unknown.rows.length };
+    const { rates, ratesUnavailable } = await ratesFor(student);
+    const results = matchUniversities([...ready, ...unknown.rows], student, { includeNotEligible, includeUnknown, rates });
+    return { ...pageResults(results, { status, page }), unknownTotal: unknown.total, unknownShown: unknown.rows.length, ratesUnavailable };
+  }
+
+  /** A PDF of the universities the admin picked, in the order picked. The student's details go into the file and nowhere else. */
+  async report({ ids, studentName, ...student }) {
+    const found = new Map((await repository.findByIds(ids)).map((entry) => [String(entry._id), entry]));
+    const picked = [...new Set(ids)].map((id) => found.get(id)).filter(Boolean);
+    if (picked.length === 0) throw new AppError("University not found", 404);
+    const { rates } = await ratesFor(student);
+    return buildUniversityReport({ studentName, student, results: picked.map((entry) => evaluate(entry, student, rates)) });
   }
 }
 

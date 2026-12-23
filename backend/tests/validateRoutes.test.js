@@ -40,7 +40,7 @@ const VALIDATED_ROUTES = {
   'userRoutes.js': { count: 4, testedIn: 'this file' },
   'contactRoutes.js': { count: 1, testedIn: 'this file' }, // PATCH /api/contacts/:id/read (more in contactSubmissions.test.js)
   'contactChatRoutes.js': { count: 5, testedIn: 'contactChatApi.test.js' }, // the chat's own API tests send bad bodies to each route
-  'universityRoutes.js': { count: 8, testedIn: 'universityApi.test.js' }, // list, match, import, starter, world list, create, update, delete; the matching and schemas are also in universityMatching.test.js
+  'universityRoutes.js': { count: 9, testedIn: 'universityApi.test.js' }, // list, match, report, import, starter, world list, create, update, delete; the matching and schemas are also in universityMatching.test.js
   'touristVisaChecklistRoutes.js': { count: 13, testedIn: 'touristVisaChecklists.test.js' }, // every route that takes an id, a key or a body
 };
 

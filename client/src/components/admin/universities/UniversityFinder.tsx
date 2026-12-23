@@ -2,8 +2,9 @@
 
 import { Fragment, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ExternalLink, Loader2, Search } from "lucide-react";
-import { CountryCount, MatchRequest, MatchResponse, MatchResult, MatchStatus, TestKey, University, universityService } from "@/services/universityService";
+import { ExternalLink, FileDown, Loader2, Search } from "lucide-react";
+import { downloadBlob } from "@/utils/fileDownload";
+import { CURRENCIES, CountryCount, MatchRequest, MatchResponse, MatchResult, MatchStatus, TestKey, University, universityService } from "@/services/universityService";
 import { EmptyRow, Pill, SheetButton, SheetPagination, SheetRetry, SheetTable, Td, Th, Thead, Tr, sheetInput } from "@/components/admin/Sheet";
 
 const TESTS: { key: TestKey; label: string; hint: string }[] = [
@@ -13,6 +14,8 @@ const TESTS: { key: TestKey; label: string; hint: string }[] = [
   { key: "duolingo", label: "Duolingo", hint: "e.g. 115" },
   { key: "oxford", label: "Oxford test", hint: "score" },
 ];
+
+const MAX_PICKED = 10;
 
 const SECTIONS: { status: MatchStatus; title: string; note: string }[] = [
   { status: "eligible", title: "Can apply now", note: "Meets the FSc and English requirements." },
@@ -105,6 +108,10 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
   const [fsc, setFsc] = useState("");
   const [scores, setScores] = useState<Record<TestKey, string>>({ ielts: "", toefl: "", pte: "", duolingo: "", oxford: "" });
   const [country, setCountry] = useState("");
+  const [maxBudget, setMaxBudget] = useState("");
+  const [budgetCurrency, setBudgetCurrency] = useState("PKR");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [making, setMaking] = useState(false);
   const [field, setField] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [showUnknown, setShowUnknown] = useState(false);
@@ -128,6 +135,8 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
       setResults(await universityService.match(request, token));
       setCriteria(request);
       setAsked(name);
+      // A selection belongs to one search.
+      setPicked([]);
       setOpen(null);
     } catch (err) {
       // Older results would look like the answer to the new marks, so they are removed.
@@ -166,7 +175,26 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
       if (!Number.isFinite(value) || value < 0) return toast.error(`${label} score is not a number`);
       tests[key] = value;
     }
-    search({ fscPercent: percentage, tests, country, field: field.trim(), includeNotEligible: showAll, includeUnknown: showUnknown }, studentName.trim());
+    const budget = maxBudget.trim() === "" ? undefined : Number(maxBudget);
+    if (budget !== undefined && (!Number.isFinite(budget) || budget <= 0)) return toast.error("Enter the budget as a number above 0");
+    search({ maxBudget: budget, budgetCurrency, fscPercent: percentage, tests, country, field: field.trim(), includeNotEligible: showAll, includeUnknown: showUnknown }, studentName.trim());
+  };
+
+  const toggle = (id: string) => setPicked((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+
+  const downloadReport = async () => {
+    const token = localStorage.getItem("token");
+    if (!token || !criteria) return toast.error("Please log in again");
+    setMaking(true);
+    try {
+      const { fscPercent, tests, maxBudget: budget, budgetCurrency: currency } = criteria;
+      const file = await universityService.report({ fscPercent, tests, maxBudget: budget, budgetCurrency: currency, studentName: asked, ids: picked }, token);
+      downloadBlob(file, `${asked.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Student"}-University-Report.pdf`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not make the PDF");
+    } finally {
+      setMaking(false);
+    }
   };
 
   return (
@@ -196,6 +224,22 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-600">Field of study (optional)</span>
             <input className={`${sheetInput} w-full`} placeholder="e.g. Engineering" value={field} onChange={(e) => setField(e.target.value)} />
+          </label>
+        </div>
+        <div className="grid gap-3 px-3 pb-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-slate-600">Tuition budget per year (optional)</span>
+            <input className={`${sheetInput} w-full`} type="number" min={0} step="any" inputMode="decimal" placeholder="e.g. 4000000" value={maxBudget} onChange={(e) => setMaxBudget(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-slate-600">Budget currency</span>
+            <select className={`${sheetInput} w-full`} value={budgetCurrency} onChange={(e) => setBudgetCurrency(e.target.value)}>
+              {CURRENCIES.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
         <div className="border-y border-slate-300 bg-slate-100 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-600">English test scores (fill the ones the student has taken)</div>
@@ -242,6 +286,25 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
             </p>
           )}
 
+          {criteria?.maxBudget && (
+            <p className="mb-3 text-xs text-amber-700">
+              {results.ratesUnavailable ? "Exchange rates are not available now, so only tuition in the budget's own currency was compared. " : ""}
+              {results.tuitionUnknown > 0 ? `${results.tuitionUnknown} universities have no tuition to compare; they are kept and listed last.` : ""}
+            </p>
+          )}
+
+          {results.total > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-3 text-sm text-slate-600">
+              <SheetButton tone="dark" onClick={downloadReport} disabled={making || picked.length === 0}>
+                {making ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />} PDF report
+              </SheetButton>
+              <span>
+                {picked.length} of {MAX_PICKED} selected
+              </span>
+              {picked.length > 0 && <SheetButton onClick={() => setPicked([])}>Clear</SheetButton>}
+            </div>
+          )}
+
           {results.total === 0 ? (
             <SheetTable count={0} unit="universities">
               <Thead>
@@ -284,16 +347,34 @@ export default function UniversityFinder({ countries }: { countries: CountryCoun
                           <Fragment key={id}>
                             <Tr n={(page - 1) * results.pageSize + index + 1}>
                               <Td>
-                                <div className="font-semibold">{r.university.name}</div>
+                                <label className="flex items-start gap-2 font-semibold">
+                                  <input
+                                    type="checkbox"
+                                    className="mt-0.5 h-4 w-4 accent-emerald-600"
+                                    checked={picked.includes(id)}
+                                    disabled={!picked.includes(id) && picked.length >= MAX_PICKED}
+                                    onChange={() => toggle(id)}
+                                  />
+                                  {r.university.name}
+                                </label>
                                 {r.university.website && (
                                   <a href={r.university.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-emerald-700 hover:underline">
                                     Website <ExternalLink className="h-3 w-3" />
                                   </a>
                                 )}
+                                {r.foundationRequired && <div className="mt-0.5"><Pill tone="purple">Foundation year first</Pill></div>}
                                 {r.university.needsVerification && <div className="mt-0.5"><Pill tone="yellow">Verify on official site</Pill></div>}
                               </Td>
                               <Td>{r.university.country}</Td>
-                              <Td className="text-xs">{requirements(r.university)}</Td>
+                              <Td className="text-xs">
+                                {requirements(r.university)}
+                                {r.budget.amount !== undefined && (
+                                  <div className="mt-0.5 font-semibold text-emerald-700">
+                                    Tuition about {r.budget.currency} {r.budget.amount.toLocaleString()}
+                                  </div>
+                                )}
+                                {r.budget.state === "unknown" && <div className="mt-0.5 text-slate-500">Tuition not added</div>}
+                              </Td>
                               <Td>{r.status === "check_official" ? <Pill tone="gray">Unknown</Pill> : r.options.withoutScholarship ? <Pill tone="green">Yes</Pill> : <Pill tone="gray">No</Pill>}</Td>
                               <Td>
                                 {r.status === "check_official" || !r.scholarship.available ? <span className="text-slate-400">-</span> : r.options.withScholarship ? <Pill tone="green">{r.scholarship.percent ? `Yes, ${r.scholarship.percent}%` : "Yes"}</Pill> : <Pill tone="yellow">{r.scholarship.needsIelts ? "Needs IELTS" : "Not qualified"}</Pill>}
